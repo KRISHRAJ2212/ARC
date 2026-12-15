@@ -1,6 +1,6 @@
 [package]
 name = "arc"
-version = "1.0.3"
+version = "1.0.4"
 description = "Arc. — Focused Study Timer, Syllabus Planner & Smart Workspace for Windows"
 authors = ["Arc."]
 edition = "2021"

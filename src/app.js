@@ -226,7 +226,8 @@ async function loadState() {
   } catch {}
   applyTheme(state.theme);
   document.getElementById('goal-title').textContent = state.goalTitle || DEFAULT_STATE.goalTitle;
-  document.getElementById('goal-sub').textContent = state.goalSub || DEFAULT_STATE.goalSub;
+  const cleanSub = (state.goalSub === 'Study Workspace • Alt + A') ? '' : (state.goalSub || '');
+  document.getElementById('goal-sub').textContent = cleanSub;
   document.getElementById('analytics-heading').textContent = `Progress & Study Analytics (${state.dailyGoalHours || 8}h Target)`;
   document.getElementById('inp-study-url').value = state.studyUrl;
   syncLaunchModeUI(state.studyMode || 'link');
@@ -1619,8 +1620,7 @@ async function loadExamNotifications(force = false) {
       aiEl.style.display = 'block';
       const safeHtml = aiSummary
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/
-/g, '<br/>');
+        .replace(/\n/g, '<br/>');
       aiEl.innerHTML = `<div style="font-weight:700; color:var(--accent); margin-bottom:4px;">AI Exam Briefing</div><div>${safeHtml}</div>`;
     } else if (aiError) {
       aiEl.style.display = 'block';
@@ -1797,10 +1797,10 @@ document.getElementById('inp-custom-flash-col').oninput = (e) => {
 
 
 function openFeedbackGmail() {
-  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.3)');
+  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.4)');
   const body = encodeURIComponent(
     'Hi Arc. Team,\n\n' +
-    'App Version: v1.0.3\n' +
+    'App Version: v1.0.4\n' +
     'Feedback / Feature Request / Issue:\n\n'
   );
   const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=feedback.plarc@gmail.com&su=${subject}&body=${body}`;
