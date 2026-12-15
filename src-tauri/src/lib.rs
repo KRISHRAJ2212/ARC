@@ -515,7 +515,7 @@ fn pick_launch_target(kind: String) -> String {
         let (filter, init_dir) = if kind == "pwa" {
             (
                 "Web App Shortcuts (*.lnk;*.url)|*.lnk;*.url|Applications (*.exe)|*.exe|All Files (*.*)|*.*",
-                "$env:APPDATA\Microsoft\Windows\Start Menu\Programs",
+                r"$env:APPDATA\Microsoft\Windows\Start Menu\Programs",
             )
         } else {
             (
