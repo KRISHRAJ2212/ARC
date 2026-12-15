@@ -650,6 +650,102 @@ fn extract_xml_tag(block: &str, tag: &str) -> String {
     String::new()
 }
 
+fn extract_source_url(block: &str) -> String {
+    if let Some(s_idx) = block.find("<source") {
+        let after = &block[s_idx..];
+        if let Some(gt) = after.find('>') {
+            let tag_header = &after[..gt];
+            if let Some(u_idx) = tag_header.find("url=\"") {
+                let rest = &tag_header[u_idx + 5..];
+                if let Some(q_end) = rest.find('"') {
+                    return decode_xml_entities(&rest[..q_end]);
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn extract_host(url_or_domain: &str) -> String {
+    let s = url_or_domain.trim().to_lowercase();
+    let without_scheme = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .unwrap_or(&s);
+    let host_port = without_scheme.split('/').next().unwrap_or("");
+    let host = host_port.split(':').next().unwrap_or("");
+    host.strip_prefix("www.").unwrap_or(host).to_string()
+}
+
+fn is_blocked_aggregator(text: &str) -> bool {
+    let low = text.to_lowercase();
+    let blocked = [
+        "shiksha", "careers360", "career360", "careerindia", "moneycontrol",
+        "umeed", "collegedunia", "collegedekho", "jagran", "livemint",
+        "hindustantimes", "timesofindia", "indiatimes", "ndtv", "indianexpress",
+        "news18", "india.com", "abplive", "zeenews", "aajtak", "oneindia",
+        "financialexpress", "business-standard", "republicworld", "msn.com",
+        "yahoo.com", "youtube.com", "quora.com", "reddit.com", "adda247",
+        "testbook", "byjus", "vedantu", "allen.ac.in", "aakash", "pw.live",
+        "toppr", "embibe", "aglasem", "sarvgyan", "getmyuni", "leverageedu",
+        "telegraphindia", "deccanherald", "tribuneindia", "thehindu", "scroll.in",
+        "firstpost", "news9live", "freepressjournal", "indiatoday", "cnbctv18",
+        "economictimes", "businessinsider", "zeebiz", "amarujala", "bhaskar",
+        "livehindustan", "navbharattimes", "patrika"
+    ];
+    blocked.iter().any(|b| low.contains(b))
+}
+
+fn is_verified_official_host(host: &str) -> bool {
+    if host.is_empty() || is_blocked_aggregator(host) {
+        return false;
+    }
+    if host.ends_with(".gov.in")
+        || host.ends_with(".nic.in")
+        || host.ends_with(".gov")
+        || host.ends_with(".edu.in")
+        || host.ends_with(".ac.in")
+    {
+        return true;
+    }
+    let exact_official = [
+        "nta.ac.in", "exams.nta.ac.in", "exams.nta.nic.in", "nta.nic.in",
+        "ibps.in", "nmc.org.in", "rbi.org.in", "sbi.co.in", "ncert.nic.in",
+        "cbse.gov.in", "ssc.gov.in", "upsc.gov.in", "pib.gov.in", "ugc.gov.in",
+        "mcc.nic.in", "josaa.nic.in", "csab.nic.in", "nios.ac.in", "aiimsexams.ac.in",
+        "jeeadv.ac.in", "iimcat.ac.in"
+    ];
+    exact_official
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{}", d)))
+}
+
+fn is_verified_official_item(source_url: &str, link: &str, source_name: &str) -> bool {
+    if is_blocked_aggregator(source_name) || is_blocked_aggregator(source_url) || is_blocked_aggregator(link) {
+        return false;
+    }
+    let h1 = extract_host(source_url);
+    if is_verified_official_host(&h1) {
+        return true;
+    }
+    let h2 = extract_host(link);
+    if h2 != "news.google.com" && is_verified_official_host(&h2) {
+        return true;
+    }
+    let h3 = extract_host(source_name);
+    if h3.contains('.') && is_verified_official_host(&h3) {
+        return true;
+    }
+    let sn = source_name.to_lowercase();
+    sn.contains("national testing agency")
+        || sn.contains("press information bureau")
+        || sn.contains("pib")
+        || sn.contains("staff selection commission")
+        || sn.contains("union public service commission")
+        || sn.contains("central board of secondary education")
+        || sn.contains("national medical commission")
+}
+
 #[tauri::command]
 async fn fetch_exam_notifications(
     exams: Vec<String>,
@@ -659,36 +755,50 @@ async fn fetch_exam_notifications(
         use std::collections::HashSet;
         use std::time::Duration;
 
+        let queries: Vec<String> = exams
+            .into_iter()
+            .map(|e| e.trim().to_string())
+            .filter(|e| !e.is_empty())
+            .take(3)
+            .collect();
+
+        if queries.is_empty() {
+            return Ok(serde_json::json!({
+                "items": [],
+                "aiSummary": serde_json::Value::Null,
+                "aiError": serde_json::Value::Null,
+                "noExams": true
+            }));
+        }
+
         let agent = ureq::AgentBuilder::new()
-            .timeout_read(Duration::from_secs(12))
+            .timeout_read(Duration::from_secs(16))
             .timeout_write(Duration::from_secs(10))
             .timeout_connect(Duration::from_secs(8))
             .build();
 
-        let queries: Vec<String> = if exams.is_empty() {
-            vec!["NEET UG 2027".to_string(), "CUET UG 2027".to_string()]
-        } else {
-            exams.into_iter().filter(|e| !e.trim().is_empty()).take(3).collect()
-        };
-
         let mut seen_titles: HashSet<String> = HashSet::new();
         let mut items: Vec<serde_json::Value> = Vec::new();
 
+        // 1. Pull strictly official-domain RSS notices for the selected exam(s)
         for exam in &queries {
-            let q = format!("{} official notice OR exam date OR registration OR syllabus", exam);
+            let q = format!(
+                "\"{}\" (site:nta.ac.in OR site:exams.nta.nic.in OR site:nic.in OR site:gov.in OR site:pib.gov.in OR site:ac.in OR site:ibps.in OR site:nmc.org.in)",
+                exam
+            );
             let url = format!(
                 "https://news.google.com/rss/search?q={}&hl=en-IN&gl=IN&ceid=IN:en",
                 url_encode_query(&q)
             );
             let resp = agent
                 .get(&url)
-                .set("User-Agent", "ArcWorkspace/1.0")
+                .set("User-Agent", "ArcWorkspace/1.0.6")
                 .call();
             if let Ok(r) = resp {
                 if let Ok(xml) = r.into_string() {
                     let mut count_for_exam = 0;
                     for chunk in xml.split("<item>").skip(1) {
-                        if count_for_exam >= 4 || items.len() >= 10 {
+                        if count_for_exam >= 5 || items.len() >= 10 {
                             break;
                         }
                         let item_block = chunk.split("</item>").next().unwrap_or("");
@@ -696,7 +806,11 @@ async fn fetch_exam_notifications(
                         let link = extract_xml_tag(item_block, "link");
                         let pub_date = extract_xml_tag(item_block, "pubDate");
                         let source = extract_xml_tag(item_block, "source");
+                        let source_url = extract_source_url(item_block);
                         if title.is_empty() || link.is_empty() {
+                            continue;
+                        }
+                        if !is_verified_official_item(&source_url, &link, &source) {
                             continue;
                         }
                         let norm = title.to_lowercase();
@@ -704,12 +818,18 @@ async fn fetch_exam_notifications(
                             continue;
                         }
                         seen_titles.insert(norm);
+                        let display_source = if !source.is_empty() {
+                            source
+                        } else {
+                            extract_host(&source_url)
+                        };
                         items.push(serde_json::json!({
                             "exam": exam,
                             "title": title,
                             "link": link,
                             "pubDate": pub_date,
-                            "source": source
+                            "source": display_source,
+                            "verified": true
                         }));
                         count_for_exam += 1;
                     }
@@ -717,28 +837,39 @@ async fn fetch_exam_notifications(
             }
         }
 
+        // 2. If user provided a Gemini API key, run live Google Search Grounding strictly on official sources
         let mut ai_summary: Option<String> = None;
         let mut ai_error: Option<String> = None;
 
         if let Some(raw_key) = gemini_api_key {
             let api_key = raw_key.trim();
-            if !api_key.is_empty() && !items.is_empty() {
-                let mut bullet_input = String::new();
+            if !api_key.is_empty() {
+                let exam_list_str = queries.join(", ");
+                let mut rss_context = String::new();
                 for it in &items {
                     let ex = it["exam"].as_str().unwrap_or("");
                     let ti = it["title"].as_str().unwrap_or("");
+                    let sr = it["source"].as_str().unwrap_or("");
                     let dt = it["pubDate"].as_str().unwrap_or("");
-                    bullet_input.push_str(&format!("- [{}] {} ({})\n", ex, ti, dt));
+                    rss_context.push_str(&format!("- [{}] {} ({}, {})\n", ex, ti, sr, dt));
                 }
-                let prompt = format!(
-                    "You are an exam alerts assistant inside a student study app. Summarize the latest verified exam updates below into 3 short, crisp bullet points (dates, registration forms, exam mode, or syllabus notices). Keep each bullet under 22 words. No intro or outro.\n\nHeadlines:\n{}",
-                    bullet_input
+
+                let grounded_prompt = format!(
+                    "You are an official exam notification assistant. Search ONLY official government and conducting-body websites (.gov.in, .nic.in, nta.ac.in, exams.nta.nic.in, ssc.gov.in, upsc.gov.in, cbse.gov.in, pib.gov.in, nmc.org.in, mcc.nic.in, ibps.in, nios.ac.in) for the latest verified notices about: {}.\n\nSTRICT RULES:\n- IGNORE third-party news, media, and coaching/aggregator sites (Shiksha, Careers360, Moneycontrol, Umeed, Jagran Josh, Collegedunia, TOI, NDTV, etc.).\n- Give up to 3 crisp bullet points (under 22 words each) covering verified exam dates, registration forms, admit cards, or official syllabus notices.\n- If no new official notice is published yet, state that clearly in 1 short bullet.\n- No intro or outro.\n{}",
+                    exam_list_str,
+                    if rss_context.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\nVerified RSS items already found:\n{}", rss_context)
+                    }
                 );
-                let body = serde_json::json!({
-                    "contents": [{ "parts": [{ "text": prompt }] }]
+
+                let grounded_body = serde_json::json!({
+                    "contents": [{ "parts": [{ "text": grounded_prompt }] }],
+                    "tools": [{ "google_search": {} }]
                 });
 
-                let models = ["gemini-3.5-flash-lite", "gemini-2.5-flash"];
+                let models = ["gemini-2.5-flash", "gemini-3.5-flash-lite"];
                 for model in models {
                     let g_url = format!(
                         "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
@@ -747,19 +878,51 @@ async fn fetch_exam_notifications(
                     match agent
                         .post(&g_url)
                         .set("Content-Type", "application/json")
-                        .send_json(body.clone())
+                        .send_json(grounded_body.clone())
                     {
                         Ok(resp) => {
                             if let Ok(json_val) = resp.into_json::<serde_json::Value>() {
                                 if let Some(text) = json_val["candidates"][0]["content"]["parts"][0]["text"].as_str() {
                                     ai_summary = Some(text.trim().to_string());
                                     ai_error = None;
+                                }
+                                // Extract verified official links from Google Search grounding chunks
+                                if let Some(chunks) = json_val["candidates"][0]["groundingMetadata"]["groundingChunks"].as_array() {
+                                    let primary_exam = queries.first().cloned().unwrap_or_default();
+                                    for ch in chunks {
+                                        if items.len() >= 10 {
+                                            break;
+                                        }
+                                        let uri = ch["web"]["uri"].as_str().unwrap_or("");
+                                        let title = ch["web"]["title"].as_str().unwrap_or("");
+                                        if uri.is_empty() || title.is_empty() {
+                                            continue;
+                                        }
+                                        if !is_verified_official_item(title, uri, title) {
+                                            continue;
+                                        }
+                                        let norm = title.to_lowercase();
+                                        if seen_titles.contains(&norm) {
+                                            continue;
+                                        }
+                                        seen_titles.insert(norm);
+                                        items.push(serde_json::json!({
+                                            "exam": primary_exam,
+                                            "title": format!("Official Notice — {}", title),
+                                            "link": uri,
+                                            "pubDate": "Official Portal",
+                                            "source": title,
+                                            "verified": true
+                                        }));
+                                    }
+                                }
+                                if ai_summary.is_some() {
                                     break;
                                 }
                             }
                         }
                         Err(e) => {
-                            ai_error = Some(format!("AI summary unavailable ({})", e));
+                            ai_error = Some(format!("AI briefing unavailable ({})", e));
                         }
                     }
                 }
@@ -769,7 +932,8 @@ async fn fetch_exam_notifications(
         Ok(serde_json::json!({
             "items": items,
             "aiSummary": ai_summary,
-            "aiError": ai_error
+            "aiError": ai_error,
+            "noExams": false
         }))
     })
     .await

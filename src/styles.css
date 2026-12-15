@@ -39,9 +39,9 @@ body.theme-leafy {
   background-attachment: fixed;
 }
 
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap');
-* { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Manrope', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
-h1, h2, h3, .kpi-val, .wordmark, .slot-title { font-family: 'Outfit', 'Manrope', 'Segoe UI Variable', sans-serif; letter-spacing: -0.025em; }
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap');
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: 'DM Sans', 'Segoe UI Variable', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, .kpi-val, .wordmark, .slot-title { font-family: 'DM Sans', 'Segoe UI Variable', system-ui, sans-serif; font-weight: 600; letter-spacing: -0.02em; }
 .kpi-val, .time, .pomo-clock { font-variant-numeric: tabular-nums; }
 body {
   background-color: var(--bg);
@@ -75,7 +75,7 @@ body {
   margin-bottom: 24px;
   padding: 0 6px;
 }
-.wordmark { font-size: 20px; font-weight: 800; letter-spacing: 5px; color: var(--text); white-space: nowrap; }
+.wordmark { font-size: 20px; font-weight: 600; letter-spacing: 5px; color: var(--text); white-space: nowrap; }
 .wordmark .dot { color: #4ade80; letter-spacing: 0; }
 .sidebar.collapsed .wordmark { display: none; }
 
@@ -140,7 +140,7 @@ body {
 @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
 .header-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; gap: 12px; flex-wrap: wrap; }
-.header-bar h1 { font-size: 24px; font-weight: 800; }
+.header-bar h1 { font-size: 24px; font-weight: 600; }
 .header-bar .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
 .btn-pill {
@@ -179,7 +179,7 @@ body {
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 18px; }
 .grid-2 { display: grid; grid-template-columns: 3fr 2fr; gap: 18px; align-items: start; }
 .kpi-label { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase; }
-.kpi-val { font-size: 28px; font-weight: 800; margin: 6px 0 4px; color: var(--accent); }
+.kpi-val { font-size: 28px; font-weight: 600; margin: 6px 0 4px; color: var(--accent); }
 .kpi-sub { font-size: 12px; color: var(--muted); }
 
 /* Study Audio Service Pills */
@@ -211,12 +211,12 @@ body {
 .slot-card:hover { opacity: 0.95; }
 .slot-card.center { opacity: 1; border: 2px solid var(--accent); transform: scale(1.01); cursor: default; }
 .slot-tag { font-size: 11px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
-.slot-title { font-size: 15px; font-weight: 800; margin-bottom: 4px; }
+.slot-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
 .slot-detail { font-size: 12px; color: var(--muted); line-height: 1.4; }
 
 /* Animated Checkmarks */
 .day-block { background: var(--surface-alt); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
-.day-title { font-size: 12px; font-weight: 800; color: var(--accent); margin-bottom: 6px; }
+.day-title { font-size: 12px; font-weight: 600; color: var(--accent); margin-bottom: 6px; }
 .task-row {
   display: flex;
   align-items: center;
@@ -292,7 +292,7 @@ textarea.input-pill { min-height: 120px; resize: vertical; font-family: inherit;
   padding: 11px 0;
   outline: none;
 }
-.score-max { font-size: 12px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.score-max { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .form-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 5px; display: block; }
 
 /* Built-in PDF & Page Viewer with Freehand Highlighter Overlay */
@@ -371,7 +371,7 @@ textarea.input-pill { min-height: 120px; resize: vertical; font-family: inherit;
   align-items: center;
   gap: 6px;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.7px;
   text-transform: uppercase;
   padding: 4px 10px;
@@ -491,7 +491,7 @@ textarea.input-pill { min-height: 120px; resize: vertical; font-family: inherit;
 /* Roadmap Priority Columns */
 .priority-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .prio-col { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; }
-.prio-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 10px; }
+.prio-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 10px; }
 .prio-item { font-size: 13px; font-weight: 500; line-height: 1.45; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.035); border: 1px solid var(--border); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease; }
 .prio-item:hover { background: rgba(255,255,255,0.065); border-color: rgba(255,255,255,0.18); transform: translateY(-1px); }
 .prio-item.tier-first { border-left: 3px solid #4ade80; }
@@ -501,7 +501,7 @@ textarea.input-pill { min-height: 120px; resize: vertical; font-family: inherit;
 .prio-item:hover .prio-del { opacity: 0.85; }
 .slot-card.center { cursor: pointer; }
 .slot-card.center:hover { border-color: var(--accent); }
-.days-pill { font-size: 12px; font-weight: 800; padding: 4px 11px; border-radius: 999px; background: rgba(74, 222, 128, 0.16); color: var(--accent); white-space: nowrap; }
+.days-pill { font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: rgba(74, 222, 128, 0.16); color: var(--accent); white-space: nowrap; }
 
 
 /* Today Highlight & Archived Past Days in Weekly Checklist */
@@ -512,7 +512,7 @@ textarea.input-pill { min-height: 120px; resize: vertical; font-family: inherit;
 .today-badge {
   display: inline-block;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.7px;
   padding: 2px 8px;
   border-radius: 999px;

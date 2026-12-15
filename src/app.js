@@ -274,7 +274,7 @@ function renderCarousel(dir = 0) {
   const events = state.scheduleSlots || [];
   const strip = document.getElementById('carousel-strip');
   if (!events.length) {
-    strip.innerHTML = `<div class="slot-card center" style="grid-column:1/-1; text-align:center;"><div class="slot-title">No Schedule Loaded Yet</div><div class="slot-detail">Click "+ AI Plan" at the top right to drop your study plan JSON and populate your daily blocks.</div></div>`;
+    strip.innerHTML = `<div class="slot-card center" style="grid-column:1/-1; text-align:center;"><div class="slot-title">No Schedule Loaded Yet</div><div class="slot-detail">Click "+ AI Plan" at the top right to drop your study plan JSON and populate your daily schedule.</div></div>`;
     return;
   }
   const hr = new Date().getHours();
@@ -282,14 +282,20 @@ function renderCarousel(dir = 0) {
     const s = Number(ev.startHour ?? 0), e = Number(ev.endHour ?? 24);
     return s <= e ? (hr >= s && hr < e) : (hr >= s || hr < e);
   });
-  if (live < 0) live = 0;
+  const isLiveNow = live >= 0;
+  if (!isLiveNow) {
+    // Pick the next upcoming session after the current hour instead of falsely showing "NOW"
+    const nextIdx = events.findIndex(ev => Number(ev.startHour ?? 0) > hr);
+    live = nextIdx >= 0 ? nextIdx : 0;
+  }
 
   const c = (live + slotOffset + events.length * 10) % events.length;
   const p = (c - 1 + events.length) % events.length;
   const n = (c + 1) % events.length;
+  const centerTag = slotOffset !== 0 ? 'SELECTED' : (isLiveNow ? 'NOW' : 'NEXT UP');
   const slots = [
     { ev: events[p], tag: 'PREVIOUS', cls: '', delta: -1 },
-    { ev: events[c], tag: slotOffset === 0 ? 'NOW' : 'SELECTED', cls: 'center', delta: 0 },
+    { ev: events[c], tag: centerTag, cls: 'center', delta: 0 },
     { ev: events[n], tag: 'UPCOMING', cls: '', delta: 1 }
   ];
   strip.innerHTML = slots.map((x, idx) => `
@@ -314,7 +320,7 @@ function renderCarousel(dir = 0) {
         openModal(`
           <div class="kpi-label" style="margin-bottom:4px;">${cur.window}</div>
           <h2 style="margin-bottom:10px;">${cur.title}</h2>
-          <div style="font-size:14px; line-height:1.6; color:var(--text);">${cur.detail || 'Stay focused on this study block.'}</div>
+          <div style="font-size:14px; line-height:1.6; color:var(--text);">${cur.detail || 'Stay focused on this session.'}</div>
         `);
       };
     }
@@ -1403,7 +1409,6 @@ document.getElementById('btn-open-log-test').onclick = () => {
 
   openModal(`
     <h2 style="margin-bottom:6px;">Log Subject-Wise Test Marks</h2>
-    <div class="kpi-sub" style="margin-bottom:14px;">Numbers exceeding the subject maximum are automatically blocked so your score stays valid.</div>
     <div style="display:grid; gap:12px;">
       <div>
         <label class="form-label">Test Name</label>
@@ -1591,7 +1596,38 @@ document.getElementById('btn-save-gemini-key').onclick = () => {
 };
 
 let examNewsLoaded = false;
+let selectedNewsExam = '';
+
+function renderExamNewsTabs() {
+  const tabsEl = document.getElementById('exam-news-tabs');
+  if (!tabsEl) return;
+  const rmExams = (state.roadmap?.exams || []).map(x => (x.name || '').trim()).filter(Boolean);
+  if (!rmExams.length) {
+    tabsEl.innerHTML = '';
+    selectedNewsExam = '';
+    return;
+  }
+  if (!selectedNewsExam || (selectedNewsExam !== '__ALL__' && !rmExams.includes(selectedNewsExam))) {
+    selectedNewsExam = rmExams[0];
+  }
+  const pills = rmExams.map(ex => `
+    <button class="btn-pill sm ${selectedNewsExam === ex ? 'primary' : ''}" data-news-exam="${ex.replace(/"/g, '&quot;')}">${ex}</button>
+  `);
+  if (rmExams.length > 1) {
+    pills.push(`<button class="btn-pill sm ${selectedNewsExam === '__ALL__' ? 'primary' : ''}" data-news-exam="__ALL__">All Exams</button>`);
+  }
+  tabsEl.innerHTML = pills.join('');
+  tabsEl.querySelectorAll('[data-news-exam]').forEach(b => {
+    b.onclick = () => {
+      selectedNewsExam = b.dataset.newsExam;
+      renderExamNewsTabs();
+      loadExamNotifications(true);
+    };
+  });
+}
+
 async function loadExamNotifications(force = false) {
+  renderExamNewsTabs();
   if (examNewsLoaded && !force) return;
   const listEl = document.getElementById('exam-news-list');
   const statusEl = document.getElementById('exam-news-status');
@@ -1599,12 +1635,21 @@ async function loadExamNotifications(force = false) {
   const btn = document.getElementById('btn-refresh-exam-news');
   if (!listEl || !btn) return;
 
+  const rmExams = (state.roadmap?.exams || []).map(x => (x.name || '').trim()).filter(Boolean);
+  if (!rmExams.length) {
+    aiEl.style.display = 'none';
+    statusEl.textContent = '';
+    listEl.innerHTML = '<div class="kpi-sub">Add your target exam in Exam Roadmap above to check official notifications.</div>';
+    return;
+  }
+
+  const examsToQuery = (selectedNewsExam && selectedNewsExam !== '__ALL__')
+    ? [selectedNewsExam]
+    : rmExams;
+
   btn.disabled = true;
   btn.textContent = 'Checking…';
-  statusEl.textContent = 'Fetching latest official exam updates…';
-
-  const rmExams = (state.roadmap?.exams || []).map(x => x.name).filter(Boolean);
-  const examsToQuery = rmExams.length ? rmExams : [state.goalTitle || 'NEET UG 2027'];
+  statusEl.textContent = `Checking official portals for ${examsToQuery.join(', ')}…`;
 
   try {
     const res = await invoke?.('fetch_exam_notifications', {
@@ -1621,7 +1666,7 @@ async function loadExamNotifications(force = false) {
       const safeHtml = aiSummary
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/\n/g, '<br/>');
-      aiEl.innerHTML = `<div style="font-weight:700; color:var(--accent); margin-bottom:4px;">AI Exam Briefing</div><div>${safeHtml}</div>`;
+      aiEl.innerHTML = `<div style="font-weight:600; color:var(--accent); margin-bottom:4px;">Verified Official Briefing • ${examsToQuery.join(', ')}</div><div>${safeHtml}</div>`;
     } else if (aiError) {
       aiEl.style.display = 'block';
       aiEl.innerHTML = `<div style="color:#fbbf24;">${aiError}</div>`;
@@ -1630,15 +1675,15 @@ async function loadExamNotifications(force = false) {
     }
 
     if (!items.length) {
-      listEl.innerHTML = '<div class="kpi-sub">No recent notifications found right now. Check your internet connection and try again.</div>';
-      statusEl.textContent = 'No updates returned';
+      listEl.innerHTML = `<div class="kpi-sub">No recent notices found on verified official portals (.gov.in / .nic.in / .ac.in) for ${examsToQuery.join(', ')}.</div>`;
+      statusEl.textContent = `Official portals only • ${examsToQuery.join(', ')}`;
     } else {
-      statusEl.textContent = `Showing ${items.length} latest updates for ${examsToQuery.join(', ')}`;
+      statusEl.textContent = `Verified official notices for ${examsToQuery.join(', ')}`;
       listEl.innerHTML = items.map((it, idx) => `
         <div class="day-block" style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:0; cursor:pointer;" data-news-idx="${idx}">
           <div>
             <div style="font-size:13px; font-weight:600; line-height:1.4;">${it.title}</div>
-            <div class="kpi-sub" style="margin-top:2px;">${it.exam}${it.source ? ' • ' + it.source : ''}${it.pubDate ? ' • ' + it.pubDate.slice(0, 16) : ''}</div>
+            <div class="kpi-sub" style="margin-top:2px;">Official • ${it.source || 'Portal'}${it.pubDate ? ' • ' + it.pubDate.slice(0, 16) : ''}</div>
           </div>
           <span class="btn-pill sm" style="white-space:nowrap;">Open ↗</span>
         </div>
@@ -1651,8 +1696,8 @@ async function loadExamNotifications(force = false) {
       });
     }
   } catch (err) {
-    statusEl.textContent = 'Could not load exam alerts right now.';
-    listEl.innerHTML = `<div class="kpi-sub">Unable to reach notification feed (${err}).</div>`;
+    statusEl.textContent = 'Could not check official portals right now.';
+    listEl.innerHTML = `<div class="kpi-sub">Unable to reach official feed (${err}).</div>`;
   } finally {
     btn.disabled = false;
     btn.textContent = 'Refresh';
@@ -1819,10 +1864,10 @@ document.getElementById('inp-custom-flash-col').onchange = (e) => {
 
 
 function openFeedbackGmail() {
-  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.5)');
+  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.6)');
   const body = encodeURIComponent(
     'Hi Arc. Team,\n\n' +
-    'App Version: v1.0.5\n' +
+    'App Version: v1.0.6\n' +
     'Feedback / Feature Request / Issue:\n\n'
   );
   const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=feedback.plarc@gmail.com&su=${subject}&body=${body}`;
@@ -2007,10 +2052,8 @@ function updateProgressBars() {
   const ovPct = totalOverall ? Math.round((doneOverall / totalOverall) * 100) : 0;
   const ovPctEl = document.getElementById('kpi-syl-pct');
   const ovBarEl = document.getElementById('bar-overall-syl');
-  const ovSubEl = document.getElementById('kpi-syl-sub');
   if (ovPctEl) ovPctEl.textContent = `${ovPct}%`;
   if (ovBarEl) ovBarEl.style.width = `${ovPct}%`;
-  if (ovSubEl) ovSubEl.textContent = `${doneOverall} of ${totalOverall} total completed`;
 
   // 2) Weekly Progress (Resets Every Monday 12:00 AM)
   const activeWk = (state.weeks && state.weeks.length) ? state.weeks[weekIdx % state.weeks.length] : null;
@@ -2024,13 +2067,12 @@ function updateProgressBars() {
 
   const wkPctEl = document.getElementById('kpi-wk-pct');
   const wkBarEl = document.getElementById('bar-weekly-syl');
-  const wkSubEl = document.getElementById('kpi-wk-sub');
   if (wkPctEl) wkPctEl.textContent = `${wkPct}%`;
   if (wkBarEl) wkBarEl.style.width = `${wkPct}%`;
-  if (wkSubEl) wkSubEl.textContent = denom ? `${wkDone} of ${denom} weekly tasks done` : '0 tasks this week';
 }
 
 function renderRoadmap() {
+  renderExamNewsTabs();
   const rm = state.roadmap || { exams: [], deadlines: [], priorities: { first: [], secondary: [], optional: [] }, phases: [] };
   if (!rm.priorities) rm.priorities = { first: [], secondary: [], optional: [] };
 
