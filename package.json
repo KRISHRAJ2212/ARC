@@ -1,0 +1,12 @@
+{
+  "name": "arc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Arc. \u2014 Focused Study Timer, Syllabus Planner & Smart Workspace for Windows",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}

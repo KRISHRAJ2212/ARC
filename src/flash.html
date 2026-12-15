@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      background: transparent;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .aurora-wrap {
+      position: fixed;
+      inset: 0;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .aurora-wrap.active {
+      animation: auroraBreath 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    .corner {
+      position: fixed;
+      width: 44vw;
+      height: 44vh;
+      border-radius: 50%;
+      filter: blur(75px);
+      opacity: 0.78;
+    }
+    .c-tl { top: -18vh; left: -16vw; }
+    .c-tr { top: -18vh; right: -16vw; }
+    .c-bl { bottom: -18vh; left: -16vw; }
+    .c-br { bottom: -18vh; right: -16vw; }
+    .rim {
+      position: fixed;
+      inset: 0;
+      border-radius: 32px;
+      opacity: 0.55;
+    }
+    @keyframes auroraBreath {
+      0%   { opacity: 0.15; transform: scale(1.02); }
+      45%  { opacity: 1; transform: scale(1); }
+      100% { opacity: 0.15; transform: scale(1.02); }
+    }
+  </style>
+</head>
+<body>
+  <div class="aurora-wrap" id="wrap">
+    <div class="corner c-tl" id="c1"></div>
+    <div class="corner c-tr" id="c2"></div>
+    <div class="corner c-bl" id="c3"></div>
+    <div class="corner c-br" id="c4"></div>
+    <div class="rim" id="rim"></div>
+  </div>
+  <script>
+    const invoke = window.__TAURI__?.core?.invoke;
+    const listen = window.__TAURI__?.event?.listen;
+    const wrap = document.getElementById('wrap');
+    let hideTimer = null;
+
+    listen?.('corner-flash-run', (e) => {
+      const col = e.payload?.color || '#4ade80';
+      const persistent = e.payload?.persistent !== false;
+      ['c1','c2','c3','c4'].forEach(id => {
+        document.getElementById(id).style.background = `radial-gradient(circle, ${col} 0%, transparent 72%)`;
+      });
+      document.getElementById('rim').style.boxShadow = `inset 0 0 42px 4px ${col}`;
+      wrap.classList.remove('active');
+      void wrap.offsetWidth;
+      wrap.classList.add('active');
+
+      clearTimeout(hideTimer);
+      if (!persistent) {
+        hideTimer = setTimeout(() => {
+          wrap.classList.remove('active');
+          invoke?.('hide_corner_flash');
+        }, 4200);
+      }
+    });
+
+    listen?.('corner-flash-stop', () => {
+      clearTimeout(hideTimer);
+      wrap.classList.remove('active');
+    });
+  </script>
+</body>
+</html>

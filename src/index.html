@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arc.</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar" id="sidebar">
+    <div class="brand-row">
+      <div class="wordmark">ARC<span class="dot">.</span></div>
+      <button class="icon-btn" id="btn-toggle-sidebar" title="Collapse / Expand Sidebar">
+        <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      </button>
+    </div>
+
+    <button class="nav-item active" data-page="home">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect></svg></span>
+      <span class="nav-label">Home</span>
+    </button>
+
+    <button class="nav-item" data-page="roadmap">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg></span>
+      <span class="nav-label">Exam Roadmap</span>
+    </button>
+
+    <button class="nav-item" data-page="subjects">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 12 12 17 22 12"></polyline><polyline points="2 17 12 22 22 17"></polyline></svg></span>
+      <span class="nav-label">Subjects & Chapters</span>
+    </button>
+
+    <button class="nav-item" data-page="stats">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg></span>
+      <span class="nav-label">Test Statistics</span>
+    </button>
+
+    <button class="nav-item" data-page="alarms">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg></span>
+      <span class="nav-label">Alarms & Logs</span>
+    </button>
+
+    <button class="nav-item" data-page="settings">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="10" r="2"></circle><circle cx="20" cy="14" r="2"></circle></svg></span>
+      <span class="nav-label">Settings</span>
+    </button>
+
+    <div class="sidebar-footer">
+      <button class="nav-item" id="btn-feedback-nav" title="Send Feedback via Gmail">
+        <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg></span>
+        <span class="nav-label">Send Feedback</span>
+      </button>
+      <button class="nav-item" id="btn-fullscreen">
+        <span class="nav-icon"><svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg></span>
+        <span class="nav-label">Fullscreen (F11)</span>
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="page active" id="page-home">
+      <div class="header-bar">
+        <div>
+          <h1 id="goal-title">Arc. Study Workspace</h1>
+          <div class="sub" id="goal-sub">Focused study timer, syllabus tracker & smart alarms • Click "+ AI Plan" to personalize • Hotkey: Ctrl + Alt + A</div>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <button class="btn-pill primary hero" id="btn-start-studying">Start Studying →</button>
+          <button class="btn-pill" id="btn-ai-plan">+ AI Plan</button>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="kpi-label">Today's Study Time</div>
+          <div class="kpi-val" id="kpi-study-time">0h 00m 00s</div>
+          <div class="kpi-sub" id="kpi-active-app">Detecting active window...</div>
+          <button class="btn-pill" id="btn-book-timer" style="margin-top:12px;">Start Offline Book Timer</button>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Syllabus & Weekly Progress</div>
+          <div class="prog-row">
+            <div class="prog-head">
+              <span>Overall Syllabus</span>
+              <span id="kpi-syl-pct" style="color:var(--accent);">0%</span>
+            </div>
+            <div class="prog-track"><div class="prog-fill" id="bar-overall-syl" style="width:0%"></div></div>
+            <div class="kpi-sub" id="kpi-syl-sub" style="margin-top:3px;">0 of 0 total completed</div>
+          </div>
+          <div class="prog-row" style="margin-top:12px;">
+            <div class="prog-head">
+              <span>This Week (Resets Mon 12 AM)</span>
+              <span id="kpi-wk-pct" style="color:#38bdf8;">0%</span>
+            </div>
+            <div class="prog-track"><div class="prog-fill week" id="bar-weekly-syl" style="width:0%"></div></div>
+            <div class="kpi-sub" id="kpi-wk-sub" style="margin-top:3px;">0 of 0 weekly tasks done</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Study Audio</div>
+          <div style="display:flex; align-items:center; gap:12px; margin-top:12px;">
+            <button class="icon-btn" id="btn-prev-track" title="Previous Track">
+              <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>
+            </button>
+            <button class="icon-btn" id="btn-play-pause" title="Play / Pause" style="background:var(--accent);color:var(--accent-fg);border-color:var(--accent);width:42px;height:42px;">
+              <svg id="home-play-svg" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor"></polygon></svg>
+            </button>
+            <button class="icon-btn" id="btn-next-track" title="Next Track">
+              <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+            </button>
+          </div>
+          <div class="audio-services">
+            <button class="svc-chip" data-url="https://open.spotify.com">Spotify</button>
+            <button class="svc-chip" data-url="https://music.youtube.com">YT Music</button>
+            <button class="svc-chip" data-url="https://music.apple.com">Apple Music</button>
+            <button class="svc-chip" data-url="https://www.jiosaavn.com">JioSaavn</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3 id="schedule-heading">Today's Schedule</h3>
+          <div style="display:flex; gap:6px;">
+            <button class="icon-btn" id="btn-slot-prev">‹</button>
+            <button class="btn-pill sm" id="btn-slot-now">Now</button>
+            <button class="icon-btn" id="btn-slot-next">›</button>
+          </div>
+        </div>
+        <div class="carousel-strip" id="carousel-strip"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <h3 id="analytics-heading">Progress & Study Analytics (8h Target)</h3>
+          <div style="display:flex; gap:6px;">
+            <button class="btn-pill sm primary" data-range="7d">7 Days</button>
+            <button class="btn-pill sm" data-range="30d">1 Month</button>
+            <button class="btn-pill sm" data-range="all">All Time</button>
+          </div>
+        </div>
+        <div class="chart-bars" id="study-chart"></div>
+        <div class="kpi-sub" style="margin-top:8px;">Tap any day bar to inspect every app, game, and website used that day.</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <button class="icon-btn" id="btn-wk-prev">‹</button>
+              <strong id="wk-title">Week 1</strong>
+              <button class="icon-btn" id="btn-wk-next">›</button>
+            </div>
+            <button class="btn-pill sm" id="btn-wk-today">Today</button>
+          </div>
+          <div class="kpi-sub" id="lock-hint" style="margin-bottom:10px;">Future days stay locked until their scheduled date.</div>
+          <div id="week-checklist"></div>
+        </div>
+
+        <div>
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <h3>Weekly Routine (Mon – Sun)</h3>
+            </div>
+            <table id="routine-table">
+              <thead><tr><th>Day</th><th>Daily Plan</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <h3>Targets & Milestones</h3>
+              <button class="btn-pill sm" id="btn-add-target">+ Add Target</button>
+            </div>
+            <table id="targets-table">
+              <thead><tr><th>Goal / Target</th><th>Rank / Level</th><th>Safe Score</th><th style="text-align:right;">Delete</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- EXAM ROADMAP & STRATEGY PAGE -->
+    <section class="page" id="page-roadmap">
+      <div class="header-bar">
+        <div>
+          <h1>Exam Roadmap & Strategy</h1>
+          <div class="sub">Exam countdowns, form deadlines, chapter priorities & phase-wise mode strategy in one place</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-pill sm" id="btn-add-exam">+ Exam Date</button>
+          <button class="btn-pill sm" id="btn-add-deadline">+ Deadline / Form</button>
+          <button class="btn-pill sm" id="btn-add-phase">+ Study Phase</button>
+          <button class="btn-pill primary sm" id="btn-add-priority">+ Priority Topic</button>
+        </div>
+      </div>
+
+      <div class="grid-3" id="roadmap-exams-grid"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="margin-bottom:10px;">Important Deadlines & Form Dates</h3>
+          <table id="roadmap-deadlines-table">
+            <thead><tr><th>Date</th><th>Milestone / Form</th><th>Notes</th><th style="text-align:right;">Delete</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:10px;">Exam Mode & Phase Strategy</h3>
+          <div id="roadmap-phases-list"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:12px;">Chapter Priority Strategy</h3>
+        <div class="priority-grid">
+          <div class="prio-col">
+            <div class="prio-title" style="color:#4ade80;">1. Focus First (High Priority)</div>
+            <div id="prio-list-first"></div>
+          </div>
+          <div class="prio-col">
+            <div class="prio-title" style="color:#fbbf24;">2. Secondary Focus</div>
+            <div id="prio-list-secondary"></div>
+          </div>
+          <div class="prio-col">
+            <div class="prio-title" style="color:#94a3b8;">3. Low Priority / Optional</div>
+            <div id="prio-list-optional"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-subjects">
+      <div class="header-bar">
+        <div>
+          <h1>Subjects & Chapters</h1>
+          <div class="sub" id="sub-breadcrumb">Organize your subjects, chapters, and study PDFs</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-pill" id="btn-add-subject">+ Add Subject</button>
+          <button class="btn-pill primary" id="btn-add-chapter" style="display:none;">+ Add Chapter</button>
+          <button class="btn-pill primary" id="btn-add-section" style="display:none;">+ Add Section</button>
+          <button class="btn-pill" id="btn-sub-back" style="display:none;">← Back to Chapters</button>
+        </div>
+      </div>
+      <div id="subjects-nav-bars"></div>
+      <div class="grid-3" id="subjects-grid"></div>
+    </section>
+
+    <section class="page" id="page-stats">
+      <div class="header-bar">
+        <h1>Test Statistics & Exam Growth</h1>
+        <button class="btn-pill primary" id="btn-open-log-test">+ Log Test Marks</button>
+      </div>
+      <div class="grid-3" id="stats-kpis"></div>
+      <div class="card">
+        <h3 style="margin-bottom:10px;">Subject-Wise Exam History</h3>
+        <table>
+          <thead id="stats-thead"></thead>
+          <tbody id="stats-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="page" id="page-alarms">
+      <div class="header-bar">
+        <div>
+          <h1>Alarms & Activity Logs</h1>
+          <div class="sub">Active 24-hour reminders with native audio ringtone, floating HUD alert & ambient corner flash</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-pill" id="btn-test-alarm">Test Ring & Flash Now</button>
+          <button class="btn-pill primary" id="btn-open-add-alarm">+ Add Alarm</button>
+        </div>
+      </div>
+
+      <div class="card" id="next-alarm-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <div class="kpi-label">Next Upcoming Alarm</div>
+          <div style="font-size:18px; font-weight:800; margin-top:4px; color:var(--accent);" id="next-alarm-countdown">No alarms scheduled</div>
+          <div class="kpi-sub" id="next-alarm-detail">Click "+ Add Alarm" or import an AI Plan to schedule reminders</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div>
+            <h3>Alarm Ringtone & Custom Sound</h3>
+            <div class="kpi-sub" id="alarm-sound-status">Choose a built-in chime or upload your own audio file (.wav, .mp3, .ogg)</div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <select class="input-pill" id="sel-alarm-tone" style="width:auto; min-width:190px;">
+              <option value="zen">Zen Harmonic Chime</option>
+              <option value="lullaby">Music Box Lullaby</option>
+              <option value="sunrise">Sunrise Harp</option>
+              <option value="crystal">Crystal Drops</option>
+              <option value="pulse">Focus Pulse Marimba</option>
+              <option value="bell">Soft Morning Bell</option>
+              <option value="custom" id="opt-custom-tone" style="display:none;">Custom Uploaded Audio</option>
+            </select>
+            <button class="btn-pill sm" id="btn-preview-tone">Preview Audio</button>
+            <label class="btn-pill primary sm" style="cursor:pointer;">
+              + Upload Own Audio
+              <input type="file" id="inp-alarm-audio" accept=".wav,.mp3,.ogg,.m4a,audio/*" style="display:none;" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px;">Scheduled Alarms</h3>
+        <table id="alarms-table">
+          <thead><tr><th>Time</th><th>Label</th><th>Type</th><th style="text-align:right;">Delete</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="page" id="page-settings">
+      <div class="header-bar"><h1>Settings</h1></div>
+
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+          <strong>Arc. v1.0.0 • Updates & Support</strong>
+          <div class="kpi-sub" id="update-status-text">Check GitHub Releases for the latest version or send feedback to feedback.plarc@gmail.com</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-pill primary sm" id="btn-check-updates">Check for Updates</button>
+          <button class="btn-pill sm" id="btn-send-feedback">Send Feedback (Gmail)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:12px;">Appearance & Theme</h3>
+        <div class="theme-strip">
+          <div class="theme-chip active" data-theme="dark">Dark</div>
+          <div class="theme-chip" data-theme="plain">Light</div>
+          <div class="theme-chip" data-theme="leafy">Leafy</div>
+          <div class="theme-chip" data-theme="custom">Custom</div>
+        </div>
+        <div id="custom-theme-panel" style="display:none; margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div class="kpi-sub">Upload your own wallpaper picture (built-in gallery packs coming soon)</div>
+            <div style="display:flex; gap:8px;">
+              <label class="btn-pill primary sm" style="cursor:pointer;">
+                + Upload Picture
+                <input type="file" id="inp-custom-bg" accept="image/*" style="display:none;" />
+              </label>
+              <button class="btn-pill sm" id="btn-clear-bg" style="display:none;">Remove Picture</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+          <strong>Widget Position</strong>
+          <div class="kpi-sub">Choose where the floating widget docks on your screen</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-pill sm primary" id="btn-dock-top">Top</button>
+          <button class="btn-pill sm" id="btn-dock-bottom">Bottom</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div>
+            <strong>Ambient Screen Corner Flashing</strong>
+            <div class="kpi-sub">Flashes a soft ambient glow around your monitor corners when an alarm triggers</div>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <div class="swatch selected" data-flash-col="#4ade80" style="background:#4ade80;" title="Neon Emerald"></div>
+            <div class="swatch" data-flash-col="#38bdf8" style="background:#38bdf8;" title="Cyan Sky"></div>
+            <div class="swatch" data-flash-col="#a855f7" style="background:#a855f7;" title="Electric Purple"></div>
+            <div class="swatch" data-flash-col="#fbbf24" style="background:#fbbf24;" title="Warm Gold"></div>
+            <div class="swatch" data-flash-col="#f43f5e" style="background:#f43f5e;" title="Crimson Rose"></div>
+            <input type="color" id="inp-custom-flash-col" value="#4ade80" title="Pick Any Custom Color" style="width:28px;height:28px;border:none;background:transparent;cursor:pointer;" />
+            <button class="btn-pill sm" id="btn-test-flash">Test Flash</button>
+            <label class="switch"><input type="checkbox" id="chk-corner-flash" checked /><span class="slider"></span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px;">Start Studying Redirect (Website URL or App Path)</h3>
+        <div style="display:flex; gap:10px;">
+          <input class="input-pill" id="inp-study-url" value="https://www.ncert.nic.in" />
+          <button class="btn-pill primary" id="btn-save-url">Save</button>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>Library Quiet Mode</strong>
+          <div class="kpi-sub">Mute checkmark chimes and alarm melodies</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="chk-quiet" /><span class="slider"></span></label>
+      </div>
+
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+          <strong>Reset Workspace Data</strong>
+          <div class="kpi-sub">Clear all test logs, alarms, and study history back to a fresh Arc. workspace</div>
+        </div>
+        <button class="btn-pill sm danger" id="btn-reset-data">Reset All Data</button>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop" id="modal">
+    <div class="modal-box" id="modal-content"></div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

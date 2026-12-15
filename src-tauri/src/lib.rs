@@ -1,0 +1,877 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_shell::ShellExt;
+
+const WAV_ZEN_BYTES: &[u8] = include_bytes!("../../src/assets/alarm_zen.wav");
+const WAV_PULSE_BYTES: &[u8] = include_bytes!("../../src/assets/alarm_pulse.wav");
+const WAV_BELL_BYTES: &[u8] = include_bytes!("../../src/assets/alarm_bell.wav");
+const WAV_LULLABY_BYTES: &[u8] = include_bytes!("../../src/assets/alarm_lullaby.wav");
+const WAV_SUNRISE_BYTES: &[u8] = include_bytes!("../../src/assets/alarm_sunrise.wav");
+const WAV_CRYSTAL_BYTES: &[u8] = include_bytes!("../../src/assets/alarm_crystal.wav");
+
+#[derive(Clone, Default)]
+struct MediaSnapshot {
+    playing: bool,
+    title: String,
+    artist: String,
+}
+
+static MEDIA_STATE: OnceLock<Arc<Mutex<MediaSnapshot>>> = OnceLock::new();
+static MEDIA_CMD_TX: OnceLock<Mutex<mpsc::Sender<String>>> = OnceLock::new();
+
+#[derive(Serialize, Deserialize)]
+struct ActiveWindowInfo {
+    process: String,
+    title: String,
+    idle_seconds: f64,
+    media_playing: bool,
+    media_title: String,
+    media_artist: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct UpdateCheckResult {
+    current_version: String,
+    latest_version: String,
+    update_available: bool,
+    download_url: String,
+    is_exe: bool,
+    release_notes: String,
+}
+
+fn get_base_dir() -> PathBuf {
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
+    let dir = PathBuf::from(base).join("ArcWorkspace");
+    let _ = fs::create_dir_all(dir.join("data"));
+    let _ = fs::create_dir_all(dir.join("notes"));
+    let _ = fs::create_dir_all(dir.join("audio"));
+    let _ = fs::write(dir.join("audio").join("alarm_zen.wav"), WAV_ZEN_BYTES);
+    let _ = fs::write(dir.join("audio").join("alarm_pulse.wav"), WAV_PULSE_BYTES);
+    let _ = fs::write(dir.join("audio").join("alarm_bell.wav"), WAV_BELL_BYTES);
+    let _ = fs::write(dir.join("audio").join("alarm_lullaby.wav"), WAV_LULLABY_BYTES);
+    let _ = fs::write(dir.join("audio").join("alarm_sunrise.wav"), WAV_SUNRISE_BYTES);
+    let _ = fs::write(dir.join("audio").join("alarm_crystal.wav"), WAV_CRYSTAL_BYTES);
+    dir
+}
+
+fn get_data_path() -> PathBuf {
+    get_base_dir().join("data").join("arc_data.json")
+}
+
+#[cfg(windows)]
+fn get_local_hhmm_key() -> (String, String) {
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    let mut st = SYSTEMTIME {
+        wYear: 0,
+        wMonth: 0,
+        wDayOfWeek: 0,
+        wDay: 0,
+        wHour: 0,
+        wMinute: 0,
+        wSecond: 0,
+        wMilliseconds: 0,
+    };
+    unsafe {
+        GetLocalTime(&mut st);
+    }
+    let hhmm = format!("{:02}:{:02}", st.wHour, st.wMinute);
+    let key = format!("{:04}-{:02}-{:02}_{}", st.wYear, st.wMonth, st.wDay, hhmm);
+    (hhmm, key)
+}
+
+#[cfg(windows)]
+fn play_wav_internal(tone: &str, custom_path: &str) -> bool {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+
+    let dir = get_base_dir().join("audio");
+    let target_path = if tone == "custom" && !custom_path.is_empty() && custom_path.to_lowercase().ends_with(".wav") {
+        PathBuf::from(custom_path)
+    } else if tone == "custom" && !custom_path.is_empty() {
+        // Non-WAV custom audio (.mp3/.ogg/.m4a) is played by WebView HTML5 Audio
+        return false;
+    } else {
+        let fname = match tone {
+            "pulse" => "alarm_pulse.wav",
+            "bell" => "alarm_bell.wav",
+            "lullaby" => "alarm_lullaby.wav",
+            "sunrise" => "alarm_sunrise.wav",
+            "crystal" => "alarm_crystal.wav",
+            _ => "alarm_zen.wav",
+        };
+        dir.join(fname)
+    };
+
+    if !target_path.exists() {
+        return false;
+    }
+    let path_str = target_path.to_string_lossy().to_string();
+    let wide: Vec<u16> = OsStr::new(&path_str)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        PlaySoundW(
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            SND_FILENAME | SND_ASYNC | SND_NODEFAULT,
+        ) != 0
+    }
+}
+
+fn start_alarm_worker(app: AppHandle) {
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        use std::time::Duration;
+        let mut last_fired_key = String::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let (hhmm, min_key) = get_local_hhmm_key();
+            if min_key == last_fired_key {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(get_data_path()) else {
+                continue;
+            };
+            let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            let Some(alarms) = val.get("alarms").and_then(|a| a.as_array()) else {
+                continue;
+            };
+
+            for alarm in alarms {
+                let t = alarm.get("time").and_then(|x| x.as_str()).unwrap_or("");
+                if t == hhmm {
+                    last_fired_key = min_key.clone();
+                    let label = alarm
+                        .get("label")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("Scheduled Alarm")
+                        .to_string();
+                    let kind = alarm
+                        .get("kind")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("study")
+                        .to_string();
+                    let quiet = val.get("quietMode").and_then(|x| x.as_bool()).unwrap_or(false);
+                    let tone = val.get("alarmTone").and_then(|x| x.as_str()).unwrap_or("zen");
+                    let custom_path = val.get("customAlarmPath").and_then(|x| x.as_str()).unwrap_or("");
+                    let flash_enabled = val.get("cornerFlashEnabled").and_then(|x| x.as_bool()).unwrap_or(true);
+                    let flash_color = val
+                        .get("cornerFlashColor")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("#4ade80")
+                        .to_string();
+
+                    let native_played = if !quiet {
+                        play_wav_internal(tone, custom_path)
+                    } else {
+                        true
+                    };
+
+                    if let Some(pill) = app.get_webview_window("pill") {
+                        let _ = pill.show();
+                    }
+                    let _ = app.emit(
+                        "pill-alarm",
+                        serde_json::json!({ "label": label, "kind": kind, "time": hhmm }),
+                    );
+                    if flash_enabled {
+                        trigger_corner_flash(app.clone(), flash_color, true, Some(true));
+                    }
+                    let _ = app.emit(
+                        "alarm-fired",
+                        serde_json::json!({
+                            "time": hhmm,
+                            "label": label,
+                            "kind": kind,
+                            "nativePlayed": native_played
+                        }),
+                    );
+                    break;
+                }
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+fn send_hardware_media_key(key: &str) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+        KEYEVENTF_KEYUP, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK,
+    };
+    let vk = match key {
+        "play_pause" => VK_MEDIA_PLAY_PAUSE,
+        "next" => VK_MEDIA_NEXT_TRACK,
+        "prev" => VK_MEDIA_PREV_TRACK,
+        _ => return,
+    };
+    unsafe {
+        let inputs = [
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        wScan: 0,
+                        dwFlags: KEYEVENTF_EXTENDEDKEY,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        wScan: 0,
+                        dwFlags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+        ];
+        SendInput(2, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+fn start_media_worker() {
+    let state = MEDIA_STATE
+        .get_or_init(|| Arc::new(Mutex::new(MediaSnapshot::default())))
+        .clone();
+    let (tx, rx) = mpsc::channel::<String>();
+    let _ = MEDIA_CMD_TX.set(Mutex::new(tx));
+
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        use std::time::Duration;
+        use windows::Media::Control::{
+            GlobalSystemMediaTransportControlsSessionManager,
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+        };
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+
+        let mut mgr_opt = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .ok()
+            .and_then(|op| op.get().ok());
+
+        loop {
+            if mgr_opt.is_none() {
+                mgr_opt = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                    .ok()
+                    .and_then(|op| op.get().ok());
+            }
+
+            while let Ok(cmd) = rx.try_recv() {
+                let mut handled = false;
+                if let Some(ref mgr) = mgr_opt {
+                    let target_sess = (|| {
+                        if let Ok(sessions) = mgr.GetSessions() {
+                            let count = sessions.Size().unwrap_or(0);
+                            for i in 0..count {
+                                if let Ok(s) = sessions.GetAt(i) {
+                                    if let Ok(info) = s.GetPlaybackInfo() {
+                                        if let Ok(st) = info.PlaybackStatus() {
+                                            if st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing {
+                                                return Some(s);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if let Ok(cur) = mgr.GetCurrentSession() {
+                                return Some(cur);
+                            }
+                            if count > 0 {
+                                return sessions.GetAt(0).ok();
+                            }
+                        }
+                        mgr.GetCurrentSession().ok()
+                    })();
+
+                    if let Some(sess) = target_sess {
+                        handled = match cmd.as_str() {
+                            "play_pause" => sess
+                                .TryTogglePlayPauseAsync()
+                                .ok()
+                                .and_then(|op| op.get().ok())
+                                .unwrap_or(false),
+                            "next" => sess
+                                .TrySkipNextAsync()
+                                .ok()
+                                .and_then(|op| op.get().ok())
+                                .unwrap_or(false),
+                            "prev" => sess
+                                .TrySkipPreviousAsync()
+                                .ok()
+                                .and_then(|op| op.get().ok())
+                                .unwrap_or(false),
+                            _ => false,
+                        };
+                    }
+                }
+                if !handled {
+                    send_hardware_media_key(&cmd);
+                }
+            }
+
+            let mut snap = MediaSnapshot::default();
+            if let Some(ref mgr) = mgr_opt {
+                let mut chosen = None;
+                if let Ok(sessions) = mgr.GetSessions() {
+                    let count = sessions.Size().unwrap_or(0);
+                    for i in 0..count {
+                        if let Ok(s) = sessions.GetAt(i) {
+                            if let Ok(info) = s.GetPlaybackInfo() {
+                                if let Ok(st) = info.PlaybackStatus() {
+                                    if st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing {
+                                        snap.playing = true;
+                                        chosen = Some(s);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if chosen.is_none() {
+                    if let Ok(cur) = mgr.GetCurrentSession() {
+                        if let Ok(info) = cur.GetPlaybackInfo() {
+                            if let Ok(st) = info.PlaybackStatus() {
+                                snap.playing = st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+                            }
+                        }
+                        chosen = Some(cur);
+                    }
+                }
+                if let Some(sess) = chosen {
+                    if let Ok(op) = sess.TryGetMediaPropertiesAsync() {
+                        if let Ok(props) = op.get() {
+                            if let Ok(t) = props.Title() {
+                                snap.title = t.to_string();
+                            }
+                            if let Ok(a) = props.Artist() {
+                                snap.artist = a.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Ok(mut guard) = state.lock() {
+                *guard = snap;
+            }
+
+            if let Ok(cmd) = rx.recv_timeout(Duration::from_millis(400)) {
+                let mut handled = false;
+                if let Some(ref mgr) = mgr_opt {
+                    if let Ok(sess) = mgr.GetCurrentSession() {
+                        handled = match cmd.as_str() {
+                            "play_pause" => sess.TryTogglePlayPauseAsync().ok().and_then(|o| o.get().ok()).unwrap_or(false),
+                            "next" => sess.TrySkipNextAsync().ok().and_then(|o| o.get().ok()).unwrap_or(false),
+                            "prev" => sess.TrySkipPreviousAsync().ok().and_then(|o| o.get().ok()).unwrap_or(false),
+                            _ => false,
+                        };
+                    }
+                }
+                if !handled {
+                    send_hardware_media_key(&cmd);
+                }
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn load_user_data() -> String {
+    let p = get_data_path();
+    fs::read_to_string(p).unwrap_or_else(|_| "{}".to_string())
+}
+
+#[tauri::command]
+fn save_user_data(json_str: String) -> Result<(), String> {
+    let p = get_data_path();
+    fs::write(p, json_str).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reset_user_data() -> Result<(), String> {
+    let p = get_data_path();
+    if p.exists() {
+        fs::remove_file(p).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn save_chapter_file(rel_key: String, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    let safe_key = rel_key.replace(|c: char| !c.is_alphanumeric() && c != '_', "_");
+    let dir = get_base_dir().join("notes").join(safe_key);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dest = dir.join(&file_name);
+    fs::write(&dest, bytes).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn save_custom_audio(file_name: String, bytes: Vec<u8>) -> Result<String, String> {
+    let dir = get_base_dir().join("audio");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dest = dir.join(&file_name);
+    fs::write(&dest, bytes).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn read_file_bytes(file_path: String) -> Result<Vec<u8>, String> {
+    fs::read(&file_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(deprecated)]
+fn open_external_target(target: String, app: AppHandle) -> Result<(), String> {
+    app.shell().open(&target, None).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn send_media_key(key: String) {
+    if let Some(tx_lock) = MEDIA_CMD_TX.get() {
+        if let Ok(tx) = tx_lock.lock() {
+            let _ = tx.send(key);
+        }
+    }
+}
+
+#[tauri::command]
+fn get_active_window_info() -> ActiveWindowInfo {
+    let snap = MEDIA_STATE
+        .get()
+        .and_then(|s| s.lock().ok())
+        .map(|g| g.clone())
+        .unwrap_or_default();
+
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::ProcessStatus::GetModuleBaseNameW;
+        use windows_sys::Win32::System::SystemInformation::GetTickCount;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+        };
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+        };
+
+        let mut idle_sec = 0.0;
+        let mut lii = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        if GetLastInputInfo(&mut lii) != 0 {
+            let tick = GetTickCount();
+            idle_sec = (tick.saturating_sub(lii.dwTime)) as f64 / 1000.0;
+        }
+
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return ActiveWindowInfo {
+                process: "".into(),
+                title: "".into(),
+                idle_seconds: idle_sec,
+                media_playing: snap.playing,
+                media_title: snap.title,
+                media_artist: snap.artist,
+            };
+        }
+
+        let len = GetWindowTextLengthW(hwnd);
+        let mut title = String::new();
+        if len > 0 {
+            let mut buf = vec![0u16; (len + 1) as usize];
+            let copied = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+            if copied > 0 {
+                title = String::from_utf16_lossy(&buf[..copied as usize]);
+            }
+        }
+
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let mut proc_name = String::new();
+        if pid != 0 {
+            let hproc = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid);
+            if !hproc.is_null() {
+                let mut pbuf = [0u16; 260];
+                let plen = GetModuleBaseNameW(hproc, std::ptr::null_mut(), pbuf.as_mut_ptr(), 260);
+                if plen > 0 {
+                    proc_name = String::from_utf16_lossy(&pbuf[..plen as usize]);
+                }
+                CloseHandle(hproc);
+            }
+        }
+
+        return ActiveWindowInfo {
+            process: proc_name,
+            title,
+            idle_seconds: idle_sec,
+            media_playing: snap.playing,
+            media_title: snap.title,
+            media_artist: snap.artist,
+        };
+    }
+
+    #[cfg(not(windows))]
+    ActiveWindowInfo {
+        process: "".into(),
+        title: "".into(),
+        idle_seconds: 0.0,
+        media_playing: snap.playing,
+        media_title: snap.title,
+        media_artist: snap.artist,
+    }
+}
+
+
+#[tauri::command]
+fn open_file_in_main_viewer(app: AppHandle, chap_key: String, sec_id: String, file_name: String) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    let _ = app.emit(
+        "open-pdf-from-widget",
+        serde_json::json!({
+            "chapKey": chap_key,
+            "secId": sec_id,
+            "fileName": file_name
+        }),
+    );
+}
+
+#[tauri::command]
+fn show_main_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+#[tauri::command]
+fn snap_pill_dock(app: AppHandle, edge: String, expanded: Option<bool>) {
+    if let Some(pill) = app.get_webview_window("pill") {
+        let is_exp = expanded.unwrap_or(false);
+        let scale = pill.scale_factor().unwrap_or(1.0);
+        let pill_w = ((if is_exp { 900.0 } else { 340.0 }) * scale) as i32;
+        let pill_h = ((if is_exp { 480.0 } else { 112.0 }) * scale) as i32;
+
+        let (wa_x, wa_y, wa_w, wa_h) = if let Ok(Some(mon)) = pill.primary_monitor() {
+            let wa = mon.work_area();
+            (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32)
+        } else {
+            (0, 0, 1920, 1040)
+        };
+
+        let x = wa_x + (wa_w - pill_w) / 2;
+        let y = if edge == "bottom" {
+            let gap_bottom = (19.0 * scale) as i32;
+            wa_y + wa_h - pill_h - gap_bottom
+        } else {
+            wa_y + (7.0 * scale) as i32
+        };
+
+        let _ = pill.set_size(PhysicalSize::new(pill_w as u32, pill_h as u32));
+        let _ = pill.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+#[tauri::command]
+fn sync_pill_state(
+    app: AppHandle,
+    time_text: String,
+    playing: bool,
+    dock_edge: String,
+    media_title: String,
+    media_artist: String,
+) {
+    let _ = app.emit(
+        "pill-update",
+        serde_json::json!({
+            "time": time_text,
+            "playing": playing,
+            "dockEdge": dock_edge,
+            "mediaTitle": media_title,
+            "mediaArtist": media_artist
+        }),
+    );
+}
+
+#[tauri::command]
+fn play_builtin_or_custom_wav(tone: String, custom_path: String) -> bool {
+    #[cfg(windows)]
+    {
+        return play_wav_internal(&tone, &custom_path);
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+#[tauri::command]
+fn stop_native_wav() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC};
+        unsafe {
+            PlaySoundW(std::ptr::null(), std::ptr::null_mut(), SND_ASYNC);
+        }
+    }
+}
+
+#[tauri::command]
+fn trigger_corner_flash(app: AppHandle, color: String, enabled: bool, persistent: Option<bool>) {
+    if !enabled {
+        return;
+    }
+    if let Some(flash) = app.get_webview_window("flash") {
+        if let Ok(Some(mon)) = flash.primary_monitor() {
+            let _ = flash.set_position(PhysicalPosition::new(0, 0));
+            let _ = flash.set_size(PhysicalSize::new(mon.size().width, mon.size().height));
+        }
+        let _ = flash.set_ignore_cursor_events(true);
+        let _ = flash.show();
+        let _ = app.emit(
+            "corner-flash-run",
+            serde_json::json!({ "color": color, "persistent": persistent.unwrap_or(true) }),
+        );
+    }
+}
+
+#[tauri::command]
+fn hide_corner_flash(app: AppHandle) {
+    let _ = app.emit("corner-flash-stop", serde_json::json!({}));
+    let _ = app.emit("pill-alarm-dismiss", serde_json::json!({}));
+    if let Some(flash) = app.get_webview_window("flash") {
+        let _ = flash.hide();
+    }
+}
+
+#[tauri::command]
+fn trigger_pill_alarm(app: AppHandle, label: String, kind: String, flash_color: String, flash_enabled: bool) {
+    if let Some(pill) = app.get_webview_window("pill") {
+        let _ = pill.show();
+    }
+    let _ = app.emit("pill-alarm", serde_json::json!({ "label": label, "kind": kind }));
+    trigger_corner_flash(app, flash_color, flash_enabled, Some(true));
+}
+
+#[tauri::command]
+fn check_github_update() -> Result<UpdateCheckResult, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let resp = ureq::get("https://api.github.com/repos/KRISHRAJ2212/ARC/releases/latest")
+        .set("User-Agent", "Arc-Windows-Updater")
+        .call()
+        .map_err(|e| format!("Could not reach GitHub Releases: {}", e))?;
+
+    let json_val: serde_json::Value = resp
+        .into_json()
+        .map_err(|e| format!("Failed to parse release info: {}", e))?;
+
+    let tag = json_val["tag_name"]
+        .as_str()
+        .unwrap_or(&current)
+        .trim_start_matches('v')
+        .to_string();
+
+    let mut dl_url = json_val["html_url"]
+        .as_str()
+        .unwrap_or("https://github.com/KRISHRAJ2212/ARC/releases/latest")
+        .to_string();
+    let mut is_exe = false;
+
+    if let Some(assets) = json_val["assets"].as_array() {
+        for a in assets {
+            if let Some(name) = a["name"].as_str() {
+                if name.to_lowercase().ends_with(".exe") {
+                    if let Some(dl) = a["browser_download_url"].as_str() {
+                        dl_url = dl.to_string();
+                        is_exe = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    let notes = json_val["body"].as_str().unwrap_or("").to_string();
+    let is_newer = tag != current && !tag.is_empty();
+
+    Ok(UpdateCheckResult {
+        current_version: current,
+        latest_version: tag,
+        update_available: is_newer,
+        download_url: dl_url,
+        is_exe,
+        release_notes: notes,
+    })
+}
+
+#[tauri::command]
+fn download_and_run_update(url: String, app: AppHandle) -> Result<(), String> {
+    let resp = ureq::get(&url)
+        .set("User-Agent", "Arc-Windows-Updater")
+        .call()
+        .map_err(|e| format!("Download failed: {}", e))?;
+
+    let dest = std::env::temp_dir().join("Arc_Update_Setup.exe");
+    let mut file = fs::File::create(&dest).map_err(|e| e.to_string())?;
+    let mut reader = resp.into_reader();
+    io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
+    drop(file);
+
+    #[cfg(windows)]
+    {
+        use std::process::Command;
+        Command::new(&dest).spawn().map_err(|e| e.to_string())?;
+    }
+
+    app.exit(0);
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let _ = get_base_dir();
+    start_media_worker();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.show();
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_shell::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        let target = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
+                        if shortcut == &target {
+                            if let Some(win) = app.get_webview_window("main") {
+                                if win.is_visible().unwrap_or(false) {
+                                    let _ = win.hide();
+                                } else {
+                                    let _ = win.show();
+                                    let _ = win.unminimize();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                        }
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
+            let _ = app.global_shortcut().register(shortcut);
+
+            snap_pill_dock(app.handle().clone(), "top".to_string(), Some(false));
+            if let Some(flash) = app.get_webview_window("flash") {
+                let _ = flash.set_ignore_cursor_events(true);
+            }
+            start_alarm_worker(app.handle().clone());
+
+            let open_i = MenuItem::with_id(app, "open", "Open Arc.", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Quit Arc.", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_i, &quit_i])?;
+
+            let _tray = TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .menu(&menu)
+                .tooltip("Arc.")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        if let Some(win) = tray.app_handle().get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                })
+                .build(app)?;
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let _ = window.hide();
+                    api.prevent_close();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_user_data,
+            save_user_data,
+            reset_user_data,
+            save_chapter_file,
+            save_custom_audio,
+            read_file_bytes,
+            open_external_target,
+            send_media_key,
+            get_active_window_info,
+            show_main_window,
+            open_file_in_main_viewer,
+            snap_pill_dock,
+            sync_pill_state,
+            play_builtin_or_custom_wav,
+            stop_native_wav,
+            trigger_corner_flash,
+            hide_corner_flash,
+            trigger_pill_alarm,
+            check_github_update,
+            download_and_run_update
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Arc.");
+}

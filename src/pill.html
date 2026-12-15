@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+    html, body {
+      width: 100%; height: 100%;
+      background: transparent;
+      overflow: hidden;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+    }
+    body.dock-bottom {
+      align-items: flex-end;
+    }
+
+    /* COMPACT ARC HUD */
+    .pill {
+      width: 152px;
+      height: 40px;
+      background: rgba(10, 10, 14, 0.96);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 15px;
+      color: #f8fafc;
+      overflow: hidden;
+      transition:
+        width 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+        height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        border-radius 0.28s ease;
+    }
+    .pill.hover-expanded {
+      width: 288px;
+      justify-content: space-between;
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+
+    /* EXPANDED OVAL STUDY HUD (double-click to open/close, no outer green halo!) */
+    .pill.hud-maximized {
+      width: 884px;
+      height: 464px;
+      border-radius: 42px;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: flex-start;
+      padding: 18px 26px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    /* CLEAN ALARM BANNER (no harsh green outer halo!) */
+    .pill.alarm-mode {
+      width: 326px;
+      height: 94px;
+      border-radius: 28px;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 14px 20px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+
+    .normal-row { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+    .pill:not(.hover-expanded) .normal-row { justify-content: center; }
+    .pill.hud-maximized .normal-row,
+    .pill.alarm-mode .normal-row { display: none; }
+
+    .left { display: flex; align-items: center; gap: 8px; flex-shrink: 0; cursor: grab; }
+    .eq { display: flex; align-items: flex-end; gap: 2.5px; height: 13px; }
+    .eq span { width: 3px; height: 3px; background: #64748b; border-radius: 2px; transition: height 0.2s, background 0.2s; }
+    .eq.playing span { background: #4ade80; }
+    .eq.playing span:nth-child(1) { animation: b 0.52s infinite alternate; }
+    .eq.playing span:nth-child(2) { animation: b 0.38s infinite alternate 0.12s; }
+    .eq.playing span:nth-child(3) { animation: b 0.60s infinite alternate 0.22s; }
+    @keyframes b { from { height: 3px; } to { height: 13px; } }
+
+    .time { font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+
+    .controls {
+      display: flex; align-items: center; gap: 4px;
+      max-width: 0; opacity: 0; overflow: hidden; pointer-events: none;
+      transition: max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.20s ease;
+    }
+    .pill.hover-expanded .controls { max-width: 140px; opacity: 1; pointer-events: auto; }
+
+    .gbtn {
+      background: transparent; border: none; color: #cbd5e1;
+      cursor: pointer; width: 26px; height: 26px;
+      border-radius: 50%; display: grid; place-items: center;
+      transition: background 0.15s, color 0.15s; flex-shrink: 0;
+    }
+    .gbtn:hover { background: rgba(255,255,255,0.12); color: #4ade80; }
+    .gbtn.play { color: #4ade80; }
+    .gbtn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* HUD WORKSPACE */
+    .hud-view { display: none; flex-direction: column; width: 100%; height: 100%; }
+    .pill.hud-maximized .hud-view { display: flex; }
+
+    .hud-top {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.10);
+      cursor: grab;
+    }
+    .hud-brand { font-weight: 800; letter-spacing: 3px; font-size: 14px; display: flex; align-items: center; gap: 10px; }
+    .hud-brand .dot {
+      background: linear-gradient(135deg, #22d3ee, #3b82f6, #9333ea, #ef4444);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hud-hint { font-size: 11px; letter-spacing: 0; font-weight: 600; color: #64748b; }
+    .hud-tabs { display: flex; gap: 6px; }
+    .hud-tab {
+      padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05); color: #cbd5e1; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .hud-tab.active { background: #4ade80; color: #000; border-color: #4ade80; }
+
+    .hud-body {
+      display: grid; grid-template-columns: 280px 1fr; gap: 16px;
+      flex: 1; overflow: hidden; padding-top: 12px;
+    }
+    .hud-left {
+      display: flex; flex-direction: column; gap: 10px;
+      border-right: 1px solid rgba(255,255,255,0.10); padding-right: 16px;
+      overflow-y: auto;
+    }
+    .hud-card {
+      background: rgba(24, 24, 32, 0.9); border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 18px; padding: 13px 15px;
+    }
+    .hud-lbl { font-size: 10px; font-weight: 800; letter-spacing: 0.8px; color: #8b92a5; text-transform: uppercase; margin-bottom: 6px; }
+    .track-title { font-size: 13.5px; font-weight: 800; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .track-artist { font-size: 11.5px; color: #94a3b8; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .media-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+    .ev-item { padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,0.04); margin-bottom: 8px; }
+    .ev-time { font-size: 10.5px; font-weight: 700; color: #4ade80; }
+    .ev-name { font-size: 12.5px; font-weight: 700; margin-top: 2px; color: #f8fafc; }
+
+    .hud-right { display: flex; flex-direction: column; overflow: hidden; }
+    .pane { display: none; flex-direction: column; height: 100%; overflow-y: auto; }
+    .pane.active { display: flex; }
+
+    .chip-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; overflow-y: auto; padding-right: 4px; }
+    .tool-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .tool-card {
+      background: rgba(24, 24, 32, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 18px;
+      padding: 15px 16px;
+      text-align: left;
+      color: #f8fafc;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.16s ease;
+    }
+    .tool-card:hover { transform: translateY(-2px); border-color: #4ade80; }
+    .tool-card-title { font-size: 14px; font-weight: 800; margin-bottom: 4px; }
+    .tool-card-sub { font-size: 11.5px; color: #94a3b8; line-height: 1.35; }
+    .pomo-clock { font-size: 52px; font-weight: 800; color: #4ade80; text-align: center; letter-spacing: 2px; margin: 14px 0 8px; }
+    .pomo-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+    .chap-btn {
+      text-align: left; padding: 10px 12px; border-radius: 12px;
+      background: rgba(24,24,32,0.92); border: 1px solid rgba(255,255,255,0.1);
+      color: #f8fafc; cursor: pointer; font-size: 12px; font-weight: 700;
+    }
+    .chap-btn:hover { border-color: #4ade80; }
+    .pdf-frame { width: 100%; flex: 1; border: none; border-radius: 14px; background: #111; margin-top: 8px; }
+
+    /* Scientific Calculator */
+    .calc-disp {
+      background: rgba(15, 15, 20, 0.96); border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 16px; padding: 10px 14px; text-align: right; margin-bottom: 10px;
+    }
+    .calc-expr { font-size: 11.5px; color: #94a3b8; min-height: 16px; overflow: hidden; }
+    .calc-val { font-size: 24px; font-weight: 800; color: #4ade80; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
+    .calc-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; flex: 1; }
+    .cbtn {
+      border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(28, 28, 36, 0.92); color: #f8fafc;
+      font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .cbtn:hover { border-color: #4ade80; }
+    .cbtn.fn { color: #38bdf8; font-size: 11.5px; }
+    .cbtn.op { color: #fbbf24; }
+    .cbtn.eq-btn { background: #4ade80; color: #000; border-color: #4ade80; font-weight: 800; }
+
+    .alarm-box { display: none; width: 100%; }
+    .pill.alarm-mode .alarm-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .alarm-dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; display: inline-block; margin-right: 6px; }
+    .dismiss-btn {
+      padding: 7px 14px; border-radius: 999px; border: none;
+      background: #4ade80; color: #000; font-weight: 800; font-size: 12px; cursor: pointer; flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="pill" id="pill">
+    <!-- COMPACT ARC HUD (Double-click anywhere on timer to expand!) -->
+    <div class="normal-row">
+      <div class="left" id="drag-handle" title="Double-click to expand Arc. HUD • Drag to snap Top or Bottom">
+        <div class="eq" id="eq"><span></span><span></span><span></span></div>
+        <div class="time" id="pill-time">0h 00m</div>
+      </div>
+      <div class="controls">
+        <button class="gbtn" id="p-prev" title="Previous">
+          <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>
+        </button>
+        <button class="gbtn play" id="p-play" title="Play / Pause">
+          <svg id="pill-play-svg" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor"></polygon></svg>
+        </button>
+        <button class="gbtn" id="p-next" title="Next">
+          <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- EXPANDED OVAL STUDY HUD -->
+    <div class="hud-view">
+      <div class="hud-top" id="hud-drag-bar" title="Double-click top bar to collapse back to Arc HUD">
+        <div class="hud-brand">
+          <span>ARC<span class="dot">.</span></span>
+          <span id="hud-timer-badge" style="font-size:12px;letter-spacing:0;color:#4ade80;font-weight:700;">0h 00m</span>
+          <span class="hud-hint">• Double-click bar to collapse</span>
+        </div>
+        <div class="hud-tabs">
+          <button class="hud-tab" id="btn-hud-home-cards" style="display:none;">← All Tools</button>
+          <button class="hud-tab" id="btn-hud-open-app">Full App ↗</button>
+        </div>
+      </div>
+
+      <div class="hud-body">
+        <!-- LEFT SIDE: Currently Playing + Currently On + Coming Next -->
+        <div class="hud-left">
+          <div class="hud-card">
+            <div class="hud-lbl">Currently Playing</div>
+            <div class="track-title" id="hud-media-title">No Active Media</div>
+            <div class="track-artist" id="hud-media-artist">Play audio in Spotify, Chrome or YT Music</div>
+            <div class="media-bar">
+              <button class="gbtn" id="h-prev" title="Previous">
+                <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>
+              </button>
+              <button class="gbtn play" id="h-play" title="Play / Pause" style="background:rgba(74,222,128,0.16);width:32px;height:32px;">
+                <svg id="hud-play-svg" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor"></polygon></svg>
+              </button>
+              <button class="gbtn" id="h-next" title="Next">
+                <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+              </button>
+              <button class="gbtn" id="h-dock" title="Switch Top / Bottom Dock" style="margin-left:auto;">
+                <svg viewBox="0 0 24 24"><polyline points="7 10 12 5 17 10"></polyline><polyline points="7 14 12 19 17 14"></polyline></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="hud-card" style="flex:1;">
+            <div class="hud-lbl">Now & Coming Next</div>
+            <div id="hud-upcoming-list"></div>
+          </div>
+        </div>
+
+        <!-- RIGHT SIDE: Modular Tool Cards + Tool Workspaces -->
+        <div class="hud-right">
+          <div class="pane active" id="pane-home">
+            <div class="hud-lbl" style="margin-bottom:10px;">Quick Study Tools</div>
+            <div class="tool-grid">
+              <button class="tool-card" data-open-tool="chapters">
+                <div class="tool-card-title">Chapters & PDF</div>
+                <div class="tool-card-sub">Recall saved notes, zoom PDFs, or open directly in Arc PDF Viewer</div>
+              </button>
+              <button class="tool-card" data-open-tool="calc">
+                <div class="tool-card-title">Scientific Calculator</div>
+                <div class="tool-card-sub">Full trig, log, powers, constants & keyboard numerical solver</div>
+              </button>
+              <button class="tool-card" data-open-tool="pomo">
+                <div class="tool-card-title">Pomodoro Timer</div>
+                <div class="tool-card-sub" id="pomo-card-sub">25/5 & 50/10 focus cycles • Runs live on your Arc HUD</div>
+              </button>
+              <button class="tool-card" id="tool-open-full">
+                <div class="tool-card-title">Open Arc. Workspace</div>
+                <div class="tool-card-sub">Jump straight to syllabus, test statistics, alarms & settings</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="pane" id="pane-chapters">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <div class="hud-lbl" id="hud-chap-bc" style="margin:0;">Quick Recall • Select Subject</div>
+              <button class="hud-tab" id="hud-chap-back" style="padding:4px 10px;font-size:11px;">← Back</button>
+            </div>
+            <div class="chip-grid" id="hud-chap-grid"></div>
+            <div id="hud-pdf-container" style="display:none; flex-direction:column; flex:1;"></div>
+          </div>
+
+          <div class="pane" id="pane-calc">
+            <div class="calc-disp">
+              <div class="calc-expr" id="calc-expr">DEG • Ready</div>
+              <div class="calc-val" id="calc-val">0</div>
+            </div>
+            <div class="calc-grid" id="calc-grid"></div>
+          </div>
+
+          <div class="pane" id="pane-pomo">
+            <div class="hud-lbl" id="pomo-mode-lbl">Focus Session • 25 min</div>
+            <div class="pomo-clock" id="pomo-clock">25:00</div>
+            <div class="pomo-row" style="margin-top:4px; margin-bottom:6px;">
+              <button class="hud-tab" data-pomo-adj="-5">−5m</button>
+              <button class="hud-tab" data-pomo-adj="-1">−1m</button>
+              <button class="hud-tab" data-pomo-adj="1">+1m</button>
+              <button class="hud-tab" data-pomo-adj="5">+5m</button>
+            </div>
+            <div class="pomo-row">
+              <button class="hud-tab active" data-pomo-preset="25">25 / 5</button>
+              <button class="hud-tab" data-pomo-preset="50">50 / 10</button>
+              <button class="hud-tab" data-pomo-preset="15">15 / 3</button>
+              <button class="hud-tab" data-pomo-preset="5">Break 5m</button>
+            </div>
+            <div class="pomo-row" style="margin-top:16px;">
+              <button class="hud-tab active" id="btn-pomo-toggle" style="padding:9px 24px;font-size:13px;">Start Focus</button>
+              <button class="hud-tab" id="btn-pomo-reset" style="padding:9px 18px;font-size:13px;">Reset</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CLEAN ALARM BANNER -->
+    <div class="alarm-box">
+      <div style="min-width:0;">
+        <div style="font-size:10.5px;font-weight:800;color:#4ade80;letter-spacing:0.8px;"><span class="alarm-dot"></span>ARC. ALARM</div>
+        <div id="alarm-msg" style="font-size:13px;font-weight:700;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Study Block Starting</div>
+      </div>
+      <button class="dismiss-btn" id="btn-dismiss-alarm">Dismiss</button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    const invoke = window.__TAURI__?.core?.invoke;
+    const listen = window.__TAURI__?.event?.listen;
+    const getCurrentWindow = window.__TAURI__?.window?.getCurrentWindow;
+
+    const PLAY_SVG = '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor"></polygon>';
+    const PAUSE_SVG = '<rect x="6" y="4" width="4" height="16" fill="currentColor"></rect><rect x="14" y="4" width="4" height="16" fill="currentColor"></rect>';
+
+    const pill = document.getElementById('pill');
+    const dragHandle = document.getElementById('drag-handle');
+    const hudDragBar = document.getElementById('hud-drag-bar');
+    let localPlaying = false;
+    let dockEdge = 'top';
+    function applyDockClass(edge) { dockEdge = edge === 'bottom' ? 'bottom' : 'top'; document.body.classList.toggle('dock-bottom', dockEdge === 'bottom'); }
+    let isHudMaximized = false;
+    let collapseTimer = null;
+
+    let cachedData = {};
+    let hSub = null, hCls = null, hChap = null;
+
+    function applyPlayingUI(playing) {
+      localPlaying = !!playing;
+      document.getElementById('eq').classList.toggle('playing', localPlaying);
+      const svg = localPlaying ? PAUSE_SVG : PLAY_SVG;
+      document.getElementById('pill-play-svg').innerHTML = svg;
+      document.getElementById('hud-play-svg').innerHTML = svg;
+    }
+
+    async function toggleHudMaximize(forceState) {
+      isHudMaximized = typeof forceState === 'boolean' ? forceState : !isHudMaximized;
+      pill.classList.remove('hover-expanded');
+      pill.classList.toggle('hud-maximized', isHudMaximized);
+      await invoke?.('snap_pill_dock', { edge: dockEdge, expanded: isHudMaximized });
+      if (isHudMaximized) {
+        await refreshHudData();
+      }
+    }
+
+    async function refreshHudData() {
+      try {
+        const raw = await invoke?.('load_user_data');
+        if (raw && raw !== '{}') {
+          cachedData = JSON.parse(raw);
+        }
+      } catch {}
+      renderNowAndNext();
+      renderHudChapters();
+    }
+
+    function renderNowAndNext() {
+      const box = document.getElementById('hud-upcoming-list');
+      const slots = cachedData.scheduleSlots || [];
+      if (!slots.length) {
+        box.innerHTML = '<div class="track-artist">No schedule loaded yet.</div>';
+        return;
+      }
+      const hr = new Date().getHours();
+      let liveIdx = slots.findIndex(ev => {
+        const s = Number(ev.startHour ?? 0), e = Number(ev.endHour ?? 24);
+        return s <= e ? (hr >= s && hr < e) : (hr >= s || hr < e);
+      });
+      if (liveIdx < 0) liveIdx = 0;
+      const curSlot = slots[liveIdx];
+      const nextSlot = slots[(liveIdx + 1) % slots.length];
+
+      box.innerHTML = `
+        <div class="ev-item">
+          <div class="ev-time">CURRENTLY ON • ${curSlot.window}</div>
+          <div class="ev-name">${curSlot.title}</div>
+        </div>
+        <div class="ev-item" style="margin-bottom:0;">
+          <div class="ev-time" style="color:#38bdf8;">COMING NEXT • ${nextSlot.window}</div>
+          <div class="ev-name">${nextSlot.title}</div>
+        </div>
+      `;
+    }
+
+    function renderHudChapters() {
+      const grid = document.getElementById('hud-chap-grid');
+      const pdfBox = document.getElementById('hud-pdf-container');
+      const bc = document.getElementById('hud-chap-bc');
+      const cat = cachedData.catalog || {};
+      const secsMap = cachedData.chapterSections || {};
+
+      pdfBox.style.display = 'none';
+      grid.style.display = 'grid';
+
+      if (!hSub) {
+        bc.textContent = 'Quick Recall • Select Subject';
+        grid.innerHTML = Object.keys(cat).map(s => `<button class="chap-btn" data-s="${s}">${s}</button>`).join('');
+        grid.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { hSub = b.dataset.s; renderHudChapters(); });
+      } else if (!hCls) {
+        bc.textContent = `${hSub} → Class`;
+        grid.innerHTML = Object.keys(cat[hSub] || {}).map(cl => `<button class="chap-btn" data-cl="${cl}">${cl}</button>`).join('');
+        grid.querySelectorAll('[data-cl]').forEach(b => b.onclick = () => { hCls = b.dataset.cl; renderHudChapters(); });
+      } else if (!hChap) {
+        bc.textContent = `${hSub} → ${hCls} → Chapter`;
+        grid.innerHTML = (cat[hSub]?.[hCls] || []).map(ch => `<button class="chap-btn" data-ch="${ch}">${ch}</button>`).join('');
+        grid.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { hChap = b.dataset.ch; renderHudChapters(); });
+      } else {
+        bc.textContent = `${hChap} • Saved PDFs & Notes`;
+        const chapKey = `${hSub}__${hCls}__${hChap}`;
+        const secs = secsMap[chapKey] || [];
+        const allFiles = secs.flatMap(sec => (sec.files || []).map(f => ({ ...f, secTitle: sec.title, secId: sec.id, chapKey })));
+        if (!allFiles.length) {
+          grid.innerHTML = `<div class="track-artist" style="grid-column:1/-1;">No PDFs or pages attached to this chapter yet. Add them in Subjects & Chapters in the full app.</div>`;
+          return;
+        }
+        grid.innerHTML = allFiles.map((f, i) => `<button class="chap-btn" data-fidx="${i}">📄 ${f.name} <span style="color:#8b92a5;font-size:10px;">(${f.secTitle})</span></button>`).join('');
+        grid.querySelectorAll('[data-fidx]').forEach(b => b.onclick = async () => {
+          const fileObj = allFiles[Number(b.dataset.fidx)];
+          try {
+            const bytes = await invoke?.('read_file_bytes', { filePath: fileObj.path });
+            if (!bytes || !bytes.length) return;
+            const u8 = new Uint8Array(bytes);
+            const isPdf = fileObj.name.toLowerCase().endsWith('.pdf');
+            grid.style.display = 'none';
+            pdfBox.style.display = 'flex';
+            pdfBox.style.overflow = 'hidden';
+
+            let hudZoom = 1.15;
+            pdfBox.innerHTML = `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                <span style="font-size:11.5px; font-weight:700; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${fileObj.name.replace(/\.[^.]+$/, '')}</span>
+                <div style="display:flex; gap:5px; align-items:center; flex-shrink:0;">
+                  <button class="hud-tab" id="hud-z-out" style="padding:3px 9px;font-size:12px;">−</button>
+                  <span id="hud-z-lbl" style="font-size:11px;font-weight:700;color:#4ade80;min-width:38px;text-align:center;">115%</span>
+                  <button class="hud-tab" id="hud-z-in" style="padding:3px 9px;font-size:12px;">+</button>
+                  <button class="hud-tab active" id="hud-open-arc-pdf" style="padding:3px 10px;font-size:11px;">Open in Arc PDF</button>
+                </div>
+              </div>
+              <div id="hud-pdf-scroll" style="flex:1; overflow:auto; background:#111; border-radius:12px; padding:10px; display:flex; flex-direction:column; align-items:center; gap:10px;"></div>
+            `;
+
+            const scrollEl = document.getElementById('hud-pdf-scroll');
+            const zLbl = document.getElementById('hud-z-lbl');
+
+            const renderHudDoc = async () => {
+              zLbl.textContent = `${Math.round(hudZoom * 100)}%`;
+              scrollEl.innerHTML = '';
+              if (!isPdf) {
+                const url = URL.createObjectURL(new Blob([u8], { type: 'image/png' }));
+                const img = document.createElement('img');
+                img.src = url;
+                img.style.width = `${Math.round(480 * hudZoom)}px`;
+                img.style.borderRadius = '8px';
+                scrollEl.appendChild(img);
+                return;
+              }
+              if (window.pdfjsLib) {
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                try {
+                  const pdf = await window.pdfjsLib.getDocument({ data: u8.slice() }).promise;
+                  for (let p = 1; p <= pdf.numPages; p++) {
+                    const page = await pdf.getPage(p);
+                    const vp = page.getViewport({ scale: hudZoom });
+                    const cvs = document.createElement('canvas');
+                    cvs.width = Math.floor(vp.width);
+                    cvs.height = Math.floor(vp.height);
+                    cvs.style.borderRadius = '6px';
+                    cvs.style.background = '#fff';
+                    scrollEl.appendChild(cvs);
+                    await page.render({ canvasContext: cvs.getContext('2d'), viewport: vp }).promise;
+                  }
+                  return;
+                } catch {}
+              }
+              const url = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' }));
+              scrollEl.innerHTML = `<iframe class="pdf-frame" style="height:100%;" src="${url}#zoom=${Math.round(hudZoom * 100)}"></iframe>`;
+            };
+
+            document.getElementById('hud-z-in').onclick = () => { hudZoom = Math.min(3.0, hudZoom + 0.25); renderHudDoc(); };
+            document.getElementById('hud-z-out').onclick = () => { hudZoom = Math.max(0.6, hudZoom - 0.25); renderHudDoc(); };
+            document.getElementById('hud-open-arc-pdf').onclick = async () => {
+              await toggleHudMaximize(false);
+              await invoke?.('open_file_in_main_viewer', {
+                chapKey: fileObj.chapKey,
+                secId: fileObj.secId,
+                fileName: fileObj.name
+              });
+            };
+            renderHudDoc();
+          } catch {}
+        });
+      }
+    }
+
+    document.getElementById('hud-chap-back').onclick = () => {
+      const pdfBox = document.getElementById('hud-pdf-container');
+      if (pdfBox.style.display === 'flex') { renderHudChapters(); return; }
+      if (hChap) hChap = null;
+      else if (hCls) hCls = null;
+      else hSub = null;
+      renderHudChapters();
+    };
+
+    pill.addEventListener('mouseenter', () => {
+      clearTimeout(collapseTimer);
+      if (!pill.classList.contains('alarm-mode') && !isHudMaximized) {
+        pill.classList.add('hover-expanded');
+      }
+    });
+    pill.addEventListener('mouseleave', () => {
+      clearTimeout(collapseTimer);
+      collapseTimer = setTimeout(() => {
+        pill.classList.remove('hover-expanded');
+      }, 240);
+    });
+
+    // Double-click compact pill -> expand into oval HUD; double-click HUD header -> collapse!
+    dragHandle.addEventListener('dblclick', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      toggleHudMaximize(true);
+    });
+    hudDragBar.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button')) return;
+      e.preventDefault(); e.stopPropagation();
+      toggleHudMaximize(false);
+    });
+
+    let wasDragging = false;
+    [dragHandle, hudDragBar].forEach(el => {
+      el.addEventListener('mousedown', (e) => {
+        if (e.target.closest('button')) return;
+        if (e.button === 0 && e.detail === 1) {
+          wasDragging = true;
+          getCurrentWindow?.()?.startDragging();
+        }
+      });
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!wasDragging) return;
+      wasDragging = false;
+      if (isHudMaximized) return;
+      const targetEdge = window.screenY > (window.screen.availHeight / 2) ? 'bottom' : 'top';
+      applyDockClass(targetEdge);
+      invoke?.('snap_pill_dock', { edge: targetEdge, expanded: false });
+    });
+
+    document.getElementById('p-prev').onclick = () => invoke?.('send_media_key', { key: 'prev' });
+    document.getElementById('p-play').onclick = () => { applyPlayingUI(!localPlaying); invoke?.('send_media_key', { key: 'play_pause' }); };
+    document.getElementById('p-next').onclick = () => invoke?.('send_media_key', { key: 'next' });
+
+    document.getElementById('h-prev').onclick = () => invoke?.('send_media_key', { key: 'prev' });
+    document.getElementById('h-play').onclick = () => { applyPlayingUI(!localPlaying); invoke?.('send_media_key', { key: 'play_pause' }); };
+    document.getElementById('h-next').onclick = () => invoke?.('send_media_key', { key: 'next' });
+    document.getElementById('h-dock').onclick = () => {
+      applyDockClass(dockEdge === 'top' ? 'bottom' : 'top');
+      invoke?.('snap_pill_dock', { edge: dockEdge, expanded: isHudMaximized });
+    };
+    document.getElementById('btn-hud-open-app').onclick = () => invoke?.('show_main_window');
+
+    function showHudPane(paneName) {
+      document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+      document.getElementById('pane-' + paneName).classList.add('active');
+      document.getElementById('btn-hud-home-cards').style.display = paneName === 'home' ? 'none' : 'inline-flex';
+    }
+    document.querySelectorAll('[data-open-tool]').forEach(card => {
+      card.onclick = () => showHudPane(card.dataset.openTool);
+    });
+    document.getElementById('btn-hud-home-cards').onclick = () => showHudPane('home');
+    document.getElementById('tool-open-full').onclick = () => invoke?.('show_main_window');
+
+    // Native Pomodoro Timer Engine
+    let pomoTotalSec = 25 * 60;
+    let pomoRemSec = 25 * 60;
+    let pomoRunning = false;
+    let pomoInterval = null;
+
+    function fmtPomo(sec) {
+      const m = Math.floor(sec / 60), s = sec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    function syncPomoUI() {
+      const txt = fmtPomo(pomoRemSec);
+      document.getElementById('pomo-clock').textContent = txt;
+      document.getElementById('btn-pomo-toggle').textContent = pomoRunning ? 'Pause' : 'Start Focus';
+      document.getElementById('pomo-card-sub').textContent = pomoRunning
+        ? `Running • ${txt} remaining`
+        : '25/5 & 50/10 focus cycles • Runs live on your Arc HUD';
+      if (pomoRunning) {
+        document.getElementById('pill-time').textContent = `🍅 ${txt}`;
+      }
+    }
+
+    document.querySelectorAll('[data-pomo-preset]').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('[data-pomo-preset]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const mins = Number(btn.dataset.pomoPreset);
+        pomoRunning = false;
+        clearInterval(pomoInterval);
+        pomoTotalSec = mins * 60;
+        pomoRemSec = pomoTotalSec;
+        document.getElementById('pomo-mode-lbl').textContent = mins === 5 ? 'Short Break • 5 min' : `Focus Session • ${mins} min`;
+        syncPomoUI();
+      };
+    });
+
+    document.getElementById('btn-pomo-toggle').onclick = () => {
+      pomoRunning = !pomoRunning;
+      clearInterval(pomoInterval);
+      if (pomoRunning) {
+        pomoInterval = setInterval(() => {
+          pomoRemSec = Math.max(0, pomoRemSec - 1);
+          syncPomoUI();
+          if (pomoRemSec === 0) {
+            pomoRunning = false;
+            clearInterval(pomoInterval);
+            invoke?.('play_builtin_or_custom_wav', { tone: cachedData.alarmTone || 'zen', customPath: cachedData.customAlarmPath || '' });
+            invoke?.('trigger_pill_alarm', {
+              label: 'Pomodoro Session Complete!',
+              kind: 'study',
+              flashColor: cachedData.cornerFlashColor || '#4ade80',
+              flashEnabled: cachedData.cornerFlashEnabled !== false
+            });
+            syncPomoUI();
+          }
+        }, 1000);
+      }
+      syncPomoUI();
+    };
+
+    document.querySelectorAll('[data-pomo-adj]').forEach(btn => {
+      btn.onclick = () => {
+        const deltaSec = Number(btn.dataset.pomoAdj) * 60;
+        pomoRemSec = Math.max(60, pomoRemSec + deltaSec);
+        if (!pomoRunning) pomoTotalSec = pomoRemSec;
+        syncPomoUI();
+      };
+    });
+
+    document.getElementById('btn-pomo-reset').onclick = () => {
+      pomoRunning = false;
+      clearInterval(pomoInterval);
+      pomoRemSec = pomoTotalSec;
+      syncPomoUI();
+    };
+
+    // =========================================================================
+    // ROCK-SOLID SCIENTIFIC CALCULATOR (Live preview + Keyboard + Sci Notation)
+    // =========================================================================
+    let calcBuf = '';
+    let lastAns = 0;
+    let isDeg = true;
+    let justEvaluated = false;
+
+    const keys = [
+      ['DEG', 'fn'], ['sin', 'fn'], ['cos', 'fn'], ['tan', 'fn'], ['ln', 'fn'], ['log', 'fn'],
+      ['√', 'fn'], ['x²', 'fn'], ['x^y', 'op'], ['(', 'fn'], [')', 'fn'], ['DEL', 'op'],
+      ['7', ''], ['8', ''], ['9', ''], ['÷', 'op'], ['π', 'fn'], ['AC', 'op'],
+      ['4', ''], ['5', ''], ['6', ''], ['×', 'op'], ['e', 'fn'], ['ANS', 'fn'],
+      ['1', ''], ['2', ''], ['3', ''], ['−', 'op'], ['%', 'op'], ['=', 'eq-btn'],
+      ['0', ''], ['.', ''], ['00', ''], ['+', 'op'], ['1/x', 'fn'], ['EXP', 'fn']
+    ];
+    const cGrid = document.getElementById('calc-grid');
+    cGrid.style.gridTemplateRows = 'repeat(6, minmax(34px, 1fr))';
+    keys.forEach(([lbl, cls]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `cbtn ${cls}`;
+      b.textContent = lbl;
+      b.onclick = () => handleCalc(lbl);
+      cGrid.appendChild(b);
+    });
+
+    function tokenizeCalc(raw) {
+      const s = String(raw || '')
+        .replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-')
+        .replace(/√/g, 'sqrt').replace(/\s+/g, '');
+      const tokens = [];
+      let i = 0;
+      while (i < s.length) {
+        const ch = s[i];
+        if ((ch >= '0' && ch <= '9') || ch === '.') {
+          let num = '';
+          while (i < s.length && ((s[i] >= '0' && s[i] <= '9') || s[i] === '.')) num += s[i++];
+          // Handle scientific notation like 1.5e-7 or 2E+10
+          if (i < s.length && (s[i] === 'e' || s[i] === 'E')) {
+            const nextCh = s[i + 1];
+            const next2 = s[i + 2];
+            if ((nextCh >= '0' && nextCh <= '9') || ((nextCh === '+' || nextCh === '-') && next2 >= '0' && next2 <= '9')) {
+              num += s[i++];
+              if (s[i] === '+' || s[i] === '-') num += s[i++];
+              while (i < s.length && s[i] >= '0' && s[i] <= '9') num += s[i++];
+            }
+          }
+          const parsed = Number(num);
+          if (Number.isNaN(parsed)) throw new Error('Invalid number');
+          tokens.push({ type: 'num', val: parsed });
+        } else if (ch === 'π') {
+          tokens.push({ type: 'num', val: Math.PI }); i++;
+        } else if (/[a-zA-Z]/.test(ch)) {
+          let id = '';
+          while (i < s.length && /[a-zA-Z]/.test(s[i])) id += s[i++];
+          if (id === 'ANS') tokens.push({ type: 'num', val: lastAns });
+          else if (id === 'e') tokens.push({ type: 'num', val: Math.E });
+          else tokens.push({ type: 'fn', val: id });
+        } else if ('+-*/^()%'.includes(ch)) {
+          tokens.push({ type: 'op', val: ch }); i++;
+        } else {
+          throw new Error('Bad char');
+        }
+      }
+      const out = [];
+      for (let j = 0; j < tokens.length; j++) {
+        const cur = tokens[j];
+        if (j > 0) {
+          const prev = tokens[j - 1];
+          const prevVal = prev.type === 'num' || (prev.type === 'op' && (prev.val === ')' || prev.val === '%'));
+          const curStart = cur.type === 'num' || cur.type === 'fn' || (cur.type === 'op' && cur.val === '(');
+          if (prevVal && curStart) out.push({ type: 'op', val: '*' });
+        }
+        out.push(cur);
+      }
+      return out;
+    }
+
+    function evalSci(exprStr) {
+      const tokens = tokenizeCalc(exprStr);
+      if (!tokens.length) return 0;
+      let pos = 0;
+      const peek = () => tokens[pos];
+      const next = () => tokens[pos++];
+      const toRad = (x) => isDeg ? (x * Math.PI / 180) : x;
+
+      function parseExpr() {
+        let v = parseTerm();
+        while (peek() && peek().type === 'op' && (peek().val === '+' || peek().val === '-')) {
+          const op = next().val;
+          const r = parseTerm();
+          v = op === '+' ? v + r : v - r;
+        }
+        return v;
+      }
+      function parseTerm() {
+        let v = parsePower();
+        while (peek() && peek().type === 'op' && (peek().val === '*' || peek().val === '/')) {
+          const op = next().val;
+          const r = parsePower();
+          v = op === '*' ? v * r : v / r;
+        }
+        return v;
+      }
+      function parsePower() {
+        let v = parseUnary();
+        if (peek() && peek().type === 'op' && peek().val === '^') {
+          next();
+          v = Math.pow(v, parsePower());
+        }
+        return v;
+      }
+      function parseUnary() {
+        if (peek() && peek().type === 'op' && (peek().val === '+' || peek().val === '-')) {
+          const op = next().val;
+          const v = parseUnary();
+          return op === '-' ? -v : v;
+        }
+        return parsePostfix();
+      }
+      function parsePostfix() {
+        let v = parsePrimary();
+        while (peek() && peek().type === 'op' && peek().val === '%') {
+          next();
+          v = v / 100;
+        }
+        return v;
+      }
+      function parsePrimary() {
+        const tk = peek();
+        if (!tk) throw new Error('Unexpected end');
+        if (tk.type === 'num') { next(); return tk.val; }
+        if (tk.type === 'fn') {
+          const fn = next().val;
+          let arg;
+          if (peek() && peek().type === 'op' && peek().val === '(') {
+            next();
+            arg = parseExpr();
+            if (peek() && peek().type === 'op' && peek().val === ')') next();
+          } else {
+            arg = parseUnary();
+          }
+          if (fn === 'sin') return Math.sin(toRad(arg));
+          if (fn === 'cos') return Math.cos(toRad(arg));
+          if (fn === 'tan') return Math.tan(toRad(arg));
+          if (fn === 'ln') return Math.log(arg);
+          if (fn === 'log') return Math.log10(arg);
+          if (fn === 'sqrt') return Math.sqrt(arg);
+          throw new Error('Unknown fn');
+        }
+        if (tk.type === 'op' && tk.val === '(') {
+          next();
+          const v = parseExpr();
+          if (peek() && peek().type === 'op' && peek().val === ')') next();
+          return v;
+        }
+        throw new Error('Unexpected token');
+      }
+
+      const result = parseExpr();
+      if (pos < tokens.length) throw new Error('Trailing tokens');
+      return result;
+    }
+
+    function fmtCalcNum(n) {
+      if (!Number.isFinite(n)) return 'Error';
+      if (Math.abs(n) < 1e-12) return '0';
+      return String(Number(n.toPrecision(12)));
+    }
+
+    function handleCalc(k) {
+      const exprEl = document.getElementById('calc-expr');
+      const valEl = document.getElementById('calc-val');
+      if (k === 'DEG' || k === 'RAD') {
+        isDeg = !isDeg;
+        cGrid.firstChild.textContent = isDeg ? 'DEG' : 'RAD';
+        exprEl.textContent = `${isDeg ? 'DEG' : 'RAD'} • ${calcBuf || 'Ready'}`;
+        return;
+      }
+      if (k === 'AC') {
+        calcBuf = '';
+        justEvaluated = false;
+        exprEl.textContent = `${isDeg ? 'DEG' : 'RAD'} • Ready`;
+        valEl.textContent = '0';
+        return;
+      }
+      if (k === 'DEL') {
+        justEvaluated = false;
+        calcBuf = calcBuf.slice(0, -1);
+        valEl.textContent = calcBuf || '0';
+        exprEl.textContent = `${isDeg ? 'DEG' : 'RAD'} • ${calcBuf || 'Ready'}`;
+        return;
+      }
+      if (k === '=') {
+        try {
+          const res = evalSci(calcBuf || '0');
+          if (!Number.isFinite(res)) throw new Error('NaN');
+          lastAns = Number(res.toPrecision(12));
+          const formatted = fmtCalcNum(res);
+          exprEl.textContent = `${calcBuf || '0'} =`;
+          valEl.textContent = formatted;
+          calcBuf = formatted;
+          justEvaluated = true;
+        } catch {
+          valEl.textContent = 'Error';
+          justEvaluated = true;
+        }
+        return;
+      }
+
+      const isDigitOrStart = /^[0-9.]$/.test(k) || ['00','π','e','sin','cos','tan','ln','log','√','('].includes(k);
+      if (justEvaluated) {
+        if (isDigitOrStart || valEl.textContent === 'Error') calcBuf = '';
+        justEvaluated = false;
+      }
+
+      if (['sin','cos','tan','ln','log'].includes(k)) calcBuf += `${k}(`;
+      else if (k === '√') calcBuf += '√(';
+      else if (k === 'x²') calcBuf += '^2';
+      else if (k === 'x^y') calcBuf += '^';
+      else if (k === '1/x') calcBuf = `1/(${calcBuf || '1'})`;
+      else if (k === 'EXP') calcBuf += '×10^';
+      else calcBuf += k;
+
+      valEl.textContent = calcBuf || '0';
+      // Live preview when expression is complete
+      try {
+        const preview = evalSci(calcBuf);
+        if (Number.isFinite(preview)) {
+          exprEl.textContent = `${isDeg ? 'DEG' : 'RAD'} • = ${fmtCalcNum(preview)}`;
+        }
+      } catch {
+        exprEl.textContent = `${isDeg ? 'DEG' : 'RAD'} • ${calcBuf}`;
+      }
+    }
+
+    // Keyboard support when Scientific Calculator tab is open
+    window.addEventListener('keydown', (e) => {
+      if (!isHudMaximized || !document.getElementById('pane-calc').classList.contains('active')) return;
+      if (e.key >= '0' && e.key <= '9') { e.preventDefault(); handleCalc(e.key); }
+      else if (e.key === '.') { e.preventDefault(); handleCalc('.'); }
+      else if (e.key === '+') { e.preventDefault(); handleCalc('+'); }
+      else if (e.key === '-') { e.preventDefault(); handleCalc('−'); }
+      else if (e.key === '*') { e.preventDefault(); handleCalc('×'); }
+      else if (e.key === '/') { e.preventDefault(); handleCalc('÷'); }
+      else if (e.key === '^') { e.preventDefault(); handleCalc('x^y'); }
+      else if (e.key === '(' || e.key === ')' || e.key === '%') { e.preventDefault(); handleCalc(e.key); }
+      else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); handleCalc('='); }
+      else if (e.key === 'Backspace') { e.preventDefault(); handleCalc('DEL'); }
+      else if (e.key === 'Escape') { e.preventDefault(); handleCalc('AC'); }
+    });
+
+    document.getElementById('btn-dismiss-alarm').onclick = () => {
+      pill.classList.remove('alarm-mode');
+      invoke?.('stop_native_wav');
+      invoke?.('hide_corner_flash');
+    };
+
+    listen?.('pill-update', (e) => {
+      if (!pomoRunning) document.getElementById('pill-time').textContent = e.payload.time;
+      document.getElementById('hud-timer-badge').textContent = e.payload.time;
+      applyPlayingUI(e.payload.playing);
+      if (e.payload.mediaTitle) {
+        document.getElementById('hud-media-title').textContent = e.payload.mediaTitle;
+        document.getElementById('hud-media-artist').textContent = e.payload.mediaArtist || 'Playing on Windows';
+      } else {
+        document.getElementById('hud-media-title').textContent = e.payload.playing ? 'Active Media Stream' : 'No Active Media';
+        document.getElementById('hud-media-artist').textContent = e.payload.playing ? 'Connected to Windows Audio' : 'Play audio in Spotify, Chrome or YT Music';
+      }
+      if (e.payload.dockEdge && e.payload.dockEdge !== dockEdge) {
+        applyDockClass(e.payload.dockEdge);
+      }
+    });
+
+    listen?.('pill-alarm', (e) => {
+      document.getElementById('alarm-msg').textContent = e.payload.label || 'Alarm Triggered';
+      isHudMaximized = false;
+      pill.classList.remove('hover-expanded', 'hud-maximized');
+      pill.classList.add('alarm-mode');
+      invoke?.('snap_pill_dock', { edge: dockEdge, expanded: false });
+    });
+
+    listen?.('pill-alarm-dismiss', () => {
+      pill.classList.remove('alarm-mode');
+    });
+  </script>
+</body>
+</html>
