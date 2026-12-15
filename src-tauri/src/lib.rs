@@ -822,7 +822,7 @@ pub fn run() {
             let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::KeyA);
             let _ = app.global_shortcut().register(shortcut);
 
-            snap_pill_dock(app.handle().clone(), "top".to_string(), Some(false));
+            snap_pill_dock(app.handle().clone(), "top".to_string(), Some(false), Some("compact".to_string()));
             if let Some(flash) = app.get_webview_window("flash") {
                 let _ = flash.set_ignore_cursor_events(true);
             }
