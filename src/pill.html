@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap');
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; user-select: none; -webkit-font-smoothing: antialiased; }
     html, body {
       width: 100%; height: 100%;
       background: transparent;
@@ -269,19 +270,19 @@
             <div class="tool-grid">
               <button class="tool-card" data-open-tool="chapters">
                 <div class="tool-card-title">Chapters & PDF</div>
-                <div class="tool-card-sub">Recall saved notes, zoom PDFs, or open directly in Arc PDF Viewer</div>
+                <div class="tool-card-sub">Notes & PDFs</div>
               </button>
               <button class="tool-card" data-open-tool="calc">
                 <div class="tool-card-title">Scientific Calculator</div>
-                <div class="tool-card-sub">Full trig, log, powers, constants & keyboard numerical solver</div>
+                <div class="tool-card-sub">Scientific solver</div>
               </button>
               <button class="tool-card" data-open-tool="pomo">
                 <div class="tool-card-title">Pomodoro Timer</div>
-                <div class="tool-card-sub" id="pomo-card-sub">25/5 & 50/10 focus cycles • Runs live on your Arc HUD</div>
+                <div class="tool-card-sub" id="pomo-card-sub">Focus & break cycles</div>
               </button>
               <button class="tool-card" id="tool-open-full">
                 <div class="tool-card-title">Open Arc. Workspace</div>
-                <div class="tool-card-sub">Jump straight to syllabus, test statistics, alarms & settings</div>
+                <div class="tool-card-sub">Full dashboard</div>
               </button>
             </div>
           </div>
@@ -475,11 +476,14 @@
             const scrollEl = document.getElementById('hud-pdf-scroll');
             const zLbl = document.getElementById('hud-z-lbl');
 
+            let hudBlobUrl = null;
             const renderHudDoc = async () => {
+              if (hudBlobUrl) { try { URL.revokeObjectURL(hudBlobUrl); } catch {} hudBlobUrl = null; }
               zLbl.textContent = `${Math.round(hudZoom * 100)}%`;
               scrollEl.innerHTML = '';
               if (!isPdf) {
                 const url = URL.createObjectURL(new Blob([u8], { type: 'image/png' }));
+                hudBlobUrl = url;
                 const img = document.createElement('img');
                 img.src = url;
                 img.style.width = `${Math.round(480 * hudZoom)}px`;
@@ -618,7 +622,7 @@
       document.getElementById('btn-pomo-toggle').textContent = pomoRunning ? 'Pause' : 'Start Focus';
       document.getElementById('pomo-card-sub').textContent = pomoRunning
         ? `Running • ${txt} remaining`
-        : '25/5 & 50/10 focus cycles • Runs live on your Arc HUD';
+        : 'Focus & break cycles';
       if (pomoRunning) {
         document.getElementById('pill-time').textContent = `🍅 ${txt}`;
       }
@@ -963,6 +967,12 @@
 
     listen?.('pill-alarm-dismiss', () => {
       pill.classList.remove('alarm-mode');
+    });
+
+    listen?.('pill-dock-edge', (e) => {
+      if (e.payload?.edge) {
+        applyDockClass(e.payload.edge);
+      }
     });
   </script>
 </body>

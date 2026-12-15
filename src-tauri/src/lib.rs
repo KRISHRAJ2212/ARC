@@ -48,19 +48,34 @@ struct UpdateCheckResult {
     release_notes: String,
 }
 
+static BASE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
 fn get_base_dir() -> PathBuf {
-    let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
-    let dir = PathBuf::from(base).join("ArcWorkspace");
-    let _ = fs::create_dir_all(dir.join("data"));
-    let _ = fs::create_dir_all(dir.join("notes"));
-    let _ = fs::create_dir_all(dir.join("audio"));
-    let _ = fs::write(dir.join("audio").join("alarm_zen.wav"), WAV_ZEN_BYTES);
-    let _ = fs::write(dir.join("audio").join("alarm_pulse.wav"), WAV_PULSE_BYTES);
-    let _ = fs::write(dir.join("audio").join("alarm_bell.wav"), WAV_BELL_BYTES);
-    let _ = fs::write(dir.join("audio").join("alarm_lullaby.wav"), WAV_LULLABY_BYTES);
-    let _ = fs::write(dir.join("audio").join("alarm_sunrise.wav"), WAV_SUNRISE_BYTES);
-    let _ = fs::write(dir.join("audio").join("alarm_crystal.wav"), WAV_CRYSTAL_BYTES);
-    dir
+    BASE_DIR
+        .get_or_init(|| {
+            let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
+            let dir = PathBuf::from(base).join("ArcWorkspace");
+            let _ = fs::create_dir_all(dir.join("data"));
+            let _ = fs::create_dir_all(dir.join("notes"));
+            let _ = fs::create_dir_all(dir.join("audio"));
+            let audio_dir = dir.join("audio");
+            let wavs: [(&str, &[u8]); 6] = [
+                ("alarm_zen.wav", WAV_ZEN_BYTES),
+                ("alarm_pulse.wav", WAV_PULSE_BYTES),
+                ("alarm_bell.wav", WAV_BELL_BYTES),
+                ("alarm_lullaby.wav", WAV_LULLABY_BYTES),
+                ("alarm_sunrise.wav", WAV_SUNRISE_BYTES),
+                ("alarm_crystal.wav", WAV_CRYSTAL_BYTES),
+            ];
+            for (name, bytes) in wavs {
+                let p = audio_dir.join(name);
+                if !p.exists() {
+                    let _ = fs::write(p, bytes);
+                }
+            }
+            dir
+        })
+        .clone()
 }
 
 fn get_data_path() -> PathBuf {
@@ -134,13 +149,14 @@ fn start_alarm_worker(app: AppHandle) {
     #[cfg(windows)]
     std::thread::spawn(move || {
         use std::time::Duration;
-        let mut last_fired_key = String::new();
+        let mut last_checked_key = String::new();
         loop {
-            std::thread::sleep(Duration::from_secs(1));
+            std::thread::sleep(Duration::from_secs(2));
             let (hhmm, min_key) = get_local_hhmm_key();
-            if min_key == last_fired_key {
+            if min_key == last_checked_key {
                 continue;
             }
+            last_checked_key = min_key.clone();
             let Ok(raw) = fs::read_to_string(get_data_path()) else {
                 continue;
             };
@@ -154,7 +170,6 @@ fn start_alarm_worker(app: AppHandle) {
             for alarm in alarms {
                 let t = alarm.get("time").and_then(|x| x.as_str()).unwrap_or("");
                 if t == hhmm {
-                    last_fired_key = min_key.clone();
                     let label = alarm
                         .get("label")
                         .and_then(|x| x.as_str())
@@ -601,6 +616,7 @@ fn snap_pill_dock(app: AppHandle, edge: String, expanded: Option<bool>) {
             wa_y + (7.0 * scale) as i32
         };
 
+        let _ = app.emit("pill-dock-edge", serde_json::json!({ "edge": edge }));
         let _ = pill.set_size(PhysicalSize::new(pill_w as u32, pill_h as u32));
         let _ = pill.set_position(PhysicalPosition::new(x, y));
     }
@@ -673,6 +689,7 @@ fn hide_corner_flash(app: AppHandle) {
     let _ = app.emit("pill-alarm-dismiss", serde_json::json!({}));
     if let Some(flash) = app.get_webview_window("flash") {
         let _ = flash.hide();
+        let _ = flash.set_size(PhysicalSize::new(1, 1));
     }
 }
 
@@ -777,7 +794,7 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
-                        let target = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
+                        let target = Shortcut::new(Some(Modifiers::ALT), Code::KeyA);
                         if shortcut == &target {
                             if let Some(win) = app.get_webview_window("main") {
                                 if win.is_visible().unwrap_or(false) {
@@ -794,7 +811,7 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
+            let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::KeyA);
             let _ = app.global_shortcut().register(shortcut);
 
             snap_pill_dock(app.handle().clone(), "top".to_string(), Some(false));

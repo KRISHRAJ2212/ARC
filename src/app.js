@@ -318,13 +318,29 @@ function renderChecklist() {
 
   updateProgressBars();
 
+  const activeDays = [];
+  const pastDays = [];
+
   wk.days.forEach((d, di) => {
-    const dayDt = new Date(startDt); dayDt.setDate(startDt.getDate() + di);
+    const dayDt = d.date ? new Date(d.date + 'T00:00:00') : new Date(startDt);
+    if (!d.date) dayDt.setDate(startDt.getDate() + di);
+    dayDt.setHours(0, 0, 0, 0);
+    const isPast = dayDt < today;
+    const isToday = dayDt.getTime() === today.getTime();
     const isFuture = dayDt > today;
+    const item = { d, di, isPast, isToday, isFuture };
+    if (isPast) pastDays.push(item);
+    else activeDays.push(item);
+  });
+
+  const buildDayBlock = ({ d, di, isPast, isToday, isFuture }) => {
     const div = document.createElement('div');
-    div.className = 'day-block';
-    div.innerHTML = `<div class="day-title">${d.day}${isFuture ? ' • Upcoming (Locked)' : ''}</div>`;
-    d.tasks.forEach((t, ti) => {
+    div.className = `day-block ${isToday ? 'is-today' : ''}`;
+    const suffix = isToday
+      ? '<span class="today-badge">TODAY</span>'
+      : (isFuture ? ' • Upcoming (Locked)' : ' • Archived');
+    div.innerHTML = `<div class="day-title">${d.day}${suffix}</div>`;
+    (d.tasks || []).forEach((t, ti) => {
       const key = `${wk.id}_${di}_${ti}`;
       const isDone = !!state.completed[key];
       const row = document.createElement('div');
@@ -347,8 +363,20 @@ function renderChecklist() {
       };
       div.appendChild(row);
     });
-    box.appendChild(div);
-  });
+    return div;
+  };
+
+  // Render Today & Upcoming days at the top
+  activeDays.forEach(item => box.appendChild(buildDayBlock(item)));
+
+  // Archive past days into a clean collapsible section at the bottom
+  if (pastDays.length) {
+    const det = document.createElement('details');
+    det.className = 'archived-details';
+    det.innerHTML = `<summary>Archived Past Days (${pastDays.length}) — click to view</summary>`;
+    pastDays.forEach(item => det.appendChild(buildDayBlock(item)));
+    box.appendChild(det);
+  }
 }
 
 function renderChart() {
@@ -732,7 +760,9 @@ async function openBuiltInPdfViewer(sec, fileIdx) {
 
     if (!isPdf) {
       statusSub.textContent = 'Image Note • Highlights stay anchored on page';
+      cleanupViewerResources();
       const url = URL.createObjectURL(new Blob([rawBytes], { type: fileObj.mime || 'image/png' }));
+      activeBlobUrls.push(url);
       const img = new Image();
       img.onload = () => {
         const availW = Math.max(360, scrollArea.clientWidth - 48);
@@ -779,7 +809,9 @@ async function openBuiltInPdfViewer(sec, fileIdx) {
 
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     try {
+      cleanupViewerResources();
       const pdf = await window.pdfjsLib.getDocument({ data: rawBytes.slice() }).promise;
+      activePdfDoc = pdf;
       statusSub.textContent = `${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'} • Native translucent highlighter anchored to each page`;
 
       const firstPage = await pdf.getPage(1);
@@ -971,7 +1003,7 @@ function renderNextAlarmCountdown() {
   const alarms = state.alarms || [];
   if (!alarms.length) {
     cdEl.textContent = 'No alarms scheduled';
-    dtEl.textContent = 'Click "+ Add Alarm" or import an AI Plan to schedule reminders';
+    dtEl.textContent = '';
     return;
   }
   const now = new Date();
@@ -996,7 +1028,7 @@ function renderNextAlarmCountdown() {
   const mins = bestDiff % 60;
   const timeStr = hrs > 0 ? `in ${hrs}h ${mins}m` : `in ${mins} min`;
   cdEl.textContent = `${best.label} (${best.time}) — ${timeStr}`;
-  dtEl.textContent = `Category: ${best.kind || 'study'} • Rings automatically with sound & ambient corner flash`;
+  dtEl.textContent = `${best.kind || 'study'}`;
 }
 
 function renderAll() {
@@ -1026,6 +1058,7 @@ function openModal(html, wide = false) {
       await togglePdfFullscreen(false);
     }
     isPdfModalOpen = false;
+    cleanupViewerResources();
     document.getElementById('modal').classList.remove('open');
   };
 }
@@ -1062,6 +1095,13 @@ document.getElementById('btn-fullscreen').onclick = async () => {
   if (win) await win.setFullscreen(!(await win.isFullscreen()));
 };
 let isPdfModalOpen = false;
+let activeBlobUrls = [];
+let activePdfDoc = null;
+function cleanupViewerResources() {
+  activeBlobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch {} });
+  activeBlobUrls = [];
+  if (activePdfDoc) { try { activePdfDoc.destroy(); } catch {} activePdfDoc = null; }
+}
 async function togglePdfFullscreen(forceState) {
   const modalEl = document.getElementById('modal');
   const win = getCurrentWindow?.();
