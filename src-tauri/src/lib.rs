@@ -463,9 +463,79 @@ fn read_file_bytes(file_path: String) -> Result<Vec<u8>, String> {
 
 #[tauri::command]
 #[allow(deprecated)]
-fn open_external_target(target: String, app: AppHandle) -> Result<(), String> {
-    app.shell().open(&target, None).map_err(|e| e.to_string())?;
+fn open_external_target(target: String, mode: Option<String>, app: AppHandle) -> Result<(), String> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let m = mode.unwrap_or_else(|| "link".to_string());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+        if m == "pwa" && (trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+            let arg = format!("--app={}", trimmed);
+            let launched = std::process::Command::new("msedge")
+                .arg(&arg)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .or_else(|_| {
+                    std::process::Command::new("chrome")
+                        .arg(&arg)
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn()
+                });
+            if launched.is_ok() {
+                return Ok(());
+            }
+        }
+
+        let lower = trimmed.to_lowercase();
+        if m == "exe" || m == "pwa" || lower.ends_with(".exe") || lower.ends_with(".lnk") {
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", "", trimmed])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+            return Ok(());
+        }
+    }
+
+    app.shell().open(trimmed, None).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn pick_launch_target(kind: String) -> String {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let (filter, init_dir) = if kind == "pwa" {
+            (
+                "Web App Shortcuts (*.lnk;*.url)|*.lnk;*.url|Applications (*.exe)|*.exe|All Files (*.*)|*.*",
+                "$env:APPDATA\Microsoft\Windows\Start Menu\Programs",
+            )
+        } else {
+            (
+                "Applications (*.exe;*.lnk)|*.exe;*.lnk|All Files (*.*)|*.*",
+                "$env:ProgramFiles",
+            )
+        };
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = '{}'; $d = {}; if (Test-Path $d) {{ $f.InitialDirectory = $d }}; if ($f.ShowDialog() -eq 'OK') {{ Write-Output $f.FileName }}",
+            filter, init_dir
+        );
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-STA", "-Command", &ps])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            return String::from_utf8_lossy(&out.stdout).trim().to_string();
+        }
+    }
+    String::new()
 }
 
 #[tauri::command]
@@ -626,6 +696,9 @@ fn snap_pill_dock(app: AppHandle, edge: String, expanded: Option<bool>, mode: Op
         let _ = app.emit("pill-dock-edge", serde_json::json!({ "edge": edge }));
         let _ = pill.set_size(PhysicalSize::new(pill_w as u32, pill_h as u32));
         let _ = pill.set_position(PhysicalPosition::new(x, y));
+        if m == "expanded" {
+            let _ = pill.set_focus();
+        }
     }
 }
 
@@ -883,6 +956,7 @@ pub fn run() {
             save_custom_audio,
             read_file_bytes,
             open_external_target,
+            pick_launch_target,
             send_media_key,
             get_active_window_info,
             show_main_window,

@@ -273,7 +273,6 @@
           
         </div>
         <div style="display:flex; gap:8px;">
-          <button class="btn-pill" id="btn-test-alarm">Test Ring & Flash Now</button>
           <button class="btn-pill primary" id="btn-open-add-alarm">+ Add Alarm</button>
         </div>
       </div>
@@ -325,8 +324,8 @@
 
       <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
-          <strong>Arc. v1.0.1 • Updates & Support</strong>
-          <div class="kpi-sub" id="update-status-text">v1.0.1</div>
+          <strong>Arc. v1.0.2 • Updates & Support</strong>
+          <div class="kpi-sub" id="update-status-text">v1.0.2</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn-pill primary sm" id="btn-check-updates">Check for Updates</button>
@@ -380,17 +379,24 @@
             <div class="swatch" data-flash-col="#fbbf24" style="background:#fbbf24;" title="Warm Gold"></div>
             <div class="swatch" data-flash-col="#f43f5e" style="background:#f43f5e;" title="Crimson Rose"></div>
             <input type="color" id="inp-custom-flash-col" value="#4ade80" title="Pick Any Custom Color" style="width:28px;height:28px;border:none;background:transparent;cursor:pointer;" />
-            <button class="btn-pill sm" id="btn-test-flash">Test Flash</button>
             <label class="switch"><input type="checkbox" id="chk-corner-flash" checked /><span class="slider"></span></label>
           </div>
         </div>
       </div>
 
       <div class="card">
-        <h3 style="margin-bottom:10px;">Start Studying Redirect (Website URL or App Path)</h3>
-        <div style="display:flex; gap:10px;">
-          <input class="input-pill" id="inp-study-url" value="https://www.ncert.nic.in" />
-          <button class="btn-pill primary" id="btn-save-url">Save</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <h3>Start Studying Redirect</h3>
+          <div style="display:flex; gap:6px;">
+            <button class="btn-pill sm primary" data-launch-mode="link">Website Link</button>
+            <button class="btn-pill sm" data-launch-mode="exe">Desktop App (.exe)</button>
+            <button class="btn-pill sm" data-launch-mode="pwa">Web App (PWA)</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input class="input-pill" id="inp-study-url" value="https://www.ncert.nic.in" placeholder="https://www.ncert.nic.in" />
+          <button class="btn-pill" id="btn-browse-study-target" style="display:none; white-space:nowrap;">Browse…</button>
+          <button class="btn-pill primary" id="btn-save-url" style="white-space:nowrap;">Save</button>
         </div>
       </div>
 

@@ -17,6 +17,7 @@ const DEFAULT_STATE = {
   customAlarmName: '',
   customWallpaperDataUrl: '',
   studyUrl: 'https://www.ncert.nic.in',
+  studyMode: 'link',
   dailyGoalHours: 8,
   goalTitle: 'Arc.',
   goalSub: 'Focus timer, syllabus & smart alarms • Tap "+ AI Plan" to load your plan',
@@ -226,6 +227,7 @@ async function loadState() {
   document.getElementById('goal-sub').textContent = state.goalSub || DEFAULT_STATE.goalSub;
   document.getElementById('analytics-heading').textContent = `Progress & Study Analytics (${state.dailyGoalHours || 8}h Target)`;
   document.getElementById('inp-study-url').value = state.studyUrl;
+  syncLaunchModeUI(state.studyMode || 'link');
   document.getElementById('chk-quiet').checked = !!state.quietMode;
   document.getElementById('chk-corner-flash').checked = state.cornerFlashEnabled !== false;
   document.getElementById('inp-custom-flash-col').value = state.cornerFlashColor || '#4ade80';
@@ -1192,7 +1194,7 @@ window.addEventListener('keydown', async (e) => {
 });
 
 // Study Audio & Synced Media Controls
-document.getElementById('btn-start-studying').onclick = () => invoke?.('open_external_target', { target: state.studyUrl });
+document.getElementById('btn-start-studying').onclick = () => invoke?.('open_external_target', { target: state.studyUrl, mode: state.studyMode || 'link' });
 document.querySelectorAll('.svc-chip[data-url]').forEach(btn => {
   btn.onclick = () => invoke?.('open_external_target', { target: btn.dataset.url });
 });
@@ -1228,7 +1230,7 @@ document.getElementById('btn-ai-plan').onclick = () => {
     </div>
 
     <details style="margin-bottom:10px;">
-      <summary class="kpi-sub" style="cursor:pointer; font-weight:700;">Or paste raw JSON text manually</summary>
+      <summary class="kpi-sub" style="cursor:pointer; font-weight:700;">Or paste plan text manually</summary>
       <textarea class="input-pill" id="ai-json-input" style="min-height:110px; margin-top:8px; font-family:Consolas, monospace;" placeholder='Paste raw JSON here...'></textarea>
     </details>
 
@@ -1290,6 +1292,7 @@ document.getElementById('btn-ai-plan').onclick = () => {
       document.getElementById('goal-sub').textContent = state.goalSub;
       document.getElementById('analytics-heading').textContent = `Progress & Study Analytics (${state.dailyGoalHours}h Target)`;
       document.getElementById('inp-study-url').value = state.studyUrl;
+  syncLaunchModeUI(state.studyMode || 'link');
 
       playChime(); saveState(); renderAll();
       document.getElementById('modal').classList.remove('open');
@@ -1299,10 +1302,7 @@ document.getElementById('btn-ai-plan').onclick = () => {
   };
 };
 
-// + Add Alarm & Test Ring Now
-document.getElementById('btn-test-alarm').onclick = () => {
-  fireAlarm({ time: new Date().toTimeString().slice(0,5), label: 'Test Alarm — Sound & Floating Pill Banner Working!', kind: 'study' });
-};
+// + Add Alarm
 
 document.getElementById('btn-open-add-alarm').onclick = () => {
   openModal(`
@@ -1515,9 +1515,46 @@ document.querySelectorAll('[data-range]').forEach(btn => {
 document.querySelectorAll('[data-theme]').forEach(el => {
   el.onclick = () => applyTheme(el.dataset.theme);
 });
+function syncLaunchModeUI(mode) {
+  const m = mode || 'link';
+  document.querySelectorAll('[data-launch-mode]').forEach(b => {
+    b.classList.toggle('primary', b.dataset.launchMode === m);
+  });
+  const browseBtn = document.getElementById('btn-browse-study-target');
+  const inp = document.getElementById('inp-study-url');
+  if (browseBtn) browseBtn.style.display = (m === 'exe' || m === 'pwa') ? 'inline-flex' : 'none';
+  if (inp) {
+    inp.placeholder = m === 'exe'
+      ? 'Select an .exe or desktop shortcut (.lnk)…'
+      : m === 'pwa'
+        ? 'Enter a web app URL or browse a PWA shortcut (.lnk)…'
+        : 'https://www.ncert.nic.in';
+  }
+}
+
+document.querySelectorAll('[data-launch-mode]').forEach(btn => {
+  btn.onclick = () => {
+    state.studyMode = btn.dataset.launchMode;
+    syncLaunchModeUI(state.studyMode);
+    saveState();
+  };
+});
+
+document.getElementById('btn-browse-study-target').onclick = async () => {
+  const picked = await invoke?.('pick_launch_target', { kind: state.studyMode || 'exe' });
+  if (picked) {
+    document.getElementById('inp-study-url').value = picked;
+    state.studyUrl = picked;
+    saveState();
+  }
+};
+
 document.getElementById('btn-save-url').onclick = () => {
   state.studyUrl = document.getElementById('inp-study-url').value.trim() || 'https://www.ncert.nic.in';
   saveState();
+  const btn = document.getElementById('btn-save-url');
+  btn.textContent = 'Saved ✓';
+  setTimeout(() => { btn.textContent = 'Save'; }, 1400);
 };
 document.getElementById('chk-quiet').onchange = (e) => { state.quietMode = e.target.checked; saveState(); };
 
@@ -1644,16 +1681,14 @@ document.getElementById('inp-custom-flash-col').oninput = (e) => {
   saveState();
 };
 
-document.getElementById('btn-test-flash').onclick = () => {
-  invoke?.('trigger_corner_flash', { color: state.cornerFlashColor || '#4ade80', enabled: true, persistent: false });
-};
+
 
 
 function openFeedbackGmail() {
-  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.1)');
+  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.2)');
   const body = encodeURIComponent(
     'Hi Arc. Team,\n\n' +
-    'App Version: v1.0.1\n' +
+    'App Version: v1.0.2\n' +
     'Feedback / Feature Request / Issue:\n\n'
   );
   const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=feedback.plarc@gmail.com&su=${subject}&body=${body}`;

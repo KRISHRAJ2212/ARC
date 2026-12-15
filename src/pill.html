@@ -367,15 +367,25 @@
       document.getElementById('hud-play-svg').innerHTML = svg;
     }
 
+    let hudOpenedAt = 0;
+
     async function toggleHudMaximize(forceState) {
       isHudMaximized = typeof forceState === 'boolean' ? forceState : !isHudMaximized;
       pill.classList.remove('hover-expanded');
       pill.classList.toggle('hud-maximized', isHudMaximized);
+      if (isHudMaximized) hudOpenedAt = Date.now();
       await invoke?.('snap_pill_dock', { edge: dockEdge, expanded: isHudMaximized });
       if (isHudMaximized) {
         await refreshHudData();
       }
     }
+
+    // Auto-collapse HUD if user taps anywhere outside the widget
+    window.addEventListener('blur', () => {
+      if (isHudMaximized && (Date.now() - hudOpenedAt > 250)) {
+        toggleHudMaximize(false);
+      }
+    });
 
     async function refreshHudData() {
       try {
