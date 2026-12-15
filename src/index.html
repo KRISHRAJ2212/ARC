@@ -200,6 +200,20 @@
 
       <div class="grid-3" id="roadmap-exams-grid"></div>
 
+      <div class="card" id="exam-alerts-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <h3>Live Exam Notifications</h3>
+            <div class="kpi-sub" id="exam-news-status">Pulls official updates & notices for your target exams</div>
+          </div>
+          <button class="btn-pill sm primary" id="btn-refresh-exam-news">Refresh Alerts</button>
+        </div>
+        <div id="exam-ai-briefing" style="display:none; background:rgba(74,222,128,0.08); border:1px solid rgba(74,222,128,0.28); border-radius:12px; padding:12px 14px; margin-bottom:12px; font-size:12.5px; line-height:1.55;"></div>
+        <div id="exam-news-list" style="display:grid; gap:8px;">
+          <div class="kpi-sub">Click "Refresh Alerts" to check the latest exam notifications.</div>
+        </div>
+      </div>
+
       <div class="grid-2">
         <div class="card">
           <h3 style="margin-bottom:10px;">Important Deadlines & Form Dates</h3>
@@ -324,8 +338,8 @@
 
       <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
-          <strong>Arc. v1.0.2 • Updates & Support</strong>
-          <div class="kpi-sub" id="update-status-text">v1.0.2</div>
+          <strong>Arc. v1.0.3 • Updates & Support</strong>
+          <div class="kpi-sub" id="update-status-text">v1.0.3</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn-pill primary sm" id="btn-check-updates">Check for Updates</button>
@@ -395,8 +409,29 @@
         </div>
         <div style="display:flex; gap:8px; align-items:center;">
           <input class="input-pill" id="inp-study-url" value="https://www.ncert.nic.in" placeholder="https://www.ncert.nic.in" />
-          <button class="btn-pill" id="btn-browse-study-target" style="display:none; white-space:nowrap;">Browse…</button>
+          <button class="btn-pill" id="btn-browse-study-target" style="white-space:nowrap;">Browse App / File…</button>
           <button class="btn-pill primary" id="btn-save-url" style="white-space:nowrap;">Save</button>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>Launch at Windows Startup</strong>
+        </div>
+        <label class="switch"><input type="checkbox" id="chk-autostart" checked /><span class="slider"></span></label>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <strong>AI Exam Briefing (Optional Gemini API Key)</strong>
+            <div class="kpi-sub">Leave empty for live exam headlines only, or add a free key for 3-bullet AI summaries</div>
+          </div>
+          <button class="btn-pill sm" id="btn-open-aistudio">Get Free Key</button>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input class="input-pill" id="inp-gemini-key" type="password" placeholder="Paste Gemini API key (optional)…" />
+          <button class="btn-pill primary" id="btn-save-gemini-key" style="white-space:nowrap;">Save</button>
         </div>
       </div>
 

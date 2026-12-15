@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use tauri::{
     menu::{Menu, MenuItem},
@@ -506,36 +507,273 @@ fn open_external_target(target: String, mode: Option<String>, app: AppHandle) ->
     Ok(())
 }
 
+static PICKER_OPEN: AtomicBool = AtomicBool::new(false);
+
 #[tauri::command]
-fn pick_launch_target(kind: String) -> String {
+async fn pick_launch_target(kind: String) -> String {
+    if PICKER_OPEN
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return String::new();
+    }
+
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            let (filter, init_dir) = if kind == "pwa" {
+                (
+                    "Web App Shortcuts (*.lnk;*.url)|*.lnk;*.url|Applications (*.exe;*.apk)|*.exe;*.apk|All Files (*.*)|*.*",
+                    r"$env:APPDATA\Microsoft\Windows\Start Menu\Programs",
+                )
+            } else {
+                (
+                    "Applications (*.exe;*.lnk;*.apk)|*.exe;*.lnk;*.apk|All Files (*.*)|*.*",
+                    "$env:ProgramFiles",
+                )
+            };
+            let ps = format!(
+                concat!(
+                    "Add-Type -AssemblyName System.Windows.Forms; ",
+                    "[System.Windows.Forms.Application]::EnableVisualStyles(); ",
+                    "$owner = New-Object System.Windows.Forms.Form; ",
+                    "$owner.TopMost = $true; ",
+                    "$owner.ShowInTaskbar = $false; ",
+                    "$owner.StartPosition = 'CenterScreen'; ",
+                    "$owner.Width = 1; $owner.Height = 1; $owner.Opacity = 0; ",
+                    "$f = New-Object System.Windows.Forms.OpenFileDialog; ",
+                    "$f.Title = 'Select App, Shortcut, or File for Arc.'; ",
+                    "$f.Filter = '{}'; ",
+                    "$f.RestoreDirectory = $true; ",
+                    "$d = \"{}\"; ",
+                    "if ($d -and (Test-Path $d)) {{ $f.InitialDirectory = $d }}; ",
+                    "$owner.Show(); $owner.Activate(); ",
+                    "if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $f.FileName }}; ",
+                    "$owner.Close(); $owner.Dispose()"
+                ),
+                filter, init_dir
+            );
+            if let Ok(out) = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", &ps])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+            {
+                return String::from_utf8_lossy(&out.stdout).trim().to_string();
+            }
+        }
+        String::new()
+    })
+    .await
+    .unwrap_or_default();
+
+    PICKER_OPEN.store(false, Ordering::SeqCst);
+    res
+}
+
+fn apply_windows_autostart(enable: bool) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let (filter, init_dir) = if kind == "pwa" {
-            (
-                "Web App Shortcuts (*.lnk;*.url)|*.lnk;*.url|Applications (*.exe)|*.exe|All Files (*.*)|*.*",
-                r"$env:APPDATA\Microsoft\Windows\Start Menu\Programs",
-            )
+        let run_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+        if enable {
+            if let Ok(exe) = std::env::current_exe() {
+                let exe_quoted = format!("\"{}\"", exe.to_string_lossy());
+                return std::process::Command::new("reg")
+                    .args(["add", run_key, "/v", "ArcStudyWorkspace", "/t", "REG_SZ", "/d", &exe_quoted, "/f"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+            }
+            return false;
         } else {
-            (
-                "Applications (*.exe;*.lnk)|*.exe;*.lnk|All Files (*.*)|*.*",
-                "$env:ProgramFiles",
-            )
-        };
-        let ps = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Filter = '{}'; $d = {}; if (Test-Path $d) {{ $f.InitialDirectory = $d }}; if ($f.ShowDialog() -eq 'OK') {{ Write-Output $f.FileName }}",
-            filter, init_dir
-        );
-        if let Ok(out) = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-STA", "-Command", &ps])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        {
-            return String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let _ = std::process::Command::new("reg")
+                .args(["delete", run_key, "/v", "ArcStudyWorkspace", "/f"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+            return true;
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enable;
+        false
+    }
+}
+
+#[tauri::command]
+fn set_windows_autostart(enabled: bool) -> bool {
+    apply_windows_autostart(enabled)
+}
+
+fn url_encode_query(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn decode_xml_entities(s: &str) -> String {
+    let mut t = s.trim().to_string();
+    if t.starts_with("<![CDATA[") && t.ends_with("]]>") {
+        t = t[9..t.len() - 3].to_string();
+    }
+    t.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&apos;", "'")
+}
+
+fn extract_xml_tag(block: &str, tag: &str) -> String {
+    let open_prefix = format!("<{}", tag);
+    let close_tag = format!("</{}>", tag);
+    if let Some(start_idx) = block.find(&open_prefix) {
+        let after_open = &block[start_idx + open_prefix.len()..];
+        if let Some(gt_idx) = after_open.find('>') {
+            let content = &after_open[gt_idx + 1..];
+            if let Some(end_idx) = content.find(&close_tag) {
+                return decode_xml_entities(&content[..end_idx]);
+            }
         }
     }
     String::new()
+}
+
+#[tauri::command]
+async fn fetch_exam_notifications(
+    exams: Vec<String>,
+    gemini_api_key: Option<String>,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::collections::HashSet;
+        use std::time::Duration;
+
+        let agent = ureq::AgentBuilder::new()
+            .timeout_read(Duration::from_secs(12))
+            .timeout_write(Duration::from_secs(10))
+            .timeout_connect(Duration::from_secs(8))
+            .build();
+
+        let queries: Vec<String> = if exams.is_empty() {
+            vec!["NEET UG 2027".to_string(), "CUET UG 2027".to_string()]
+        } else {
+            exams.into_iter().filter(|e| !e.trim().is_empty()).take(3).collect()
+        };
+
+        let mut seen_titles: HashSet<String> = HashSet::new();
+        let mut items: Vec<serde_json::Value> = Vec::new();
+
+        for exam in &queries {
+            let q = format!("{} official notice OR exam date OR registration OR syllabus", exam);
+            let url = format!(
+                "https://news.google.com/rss/search?q={}&hl=en-IN&gl=IN&ceid=IN:en",
+                url_encode_query(&q)
+            );
+            let resp = agent
+                .get(&url)
+                .set("User-Agent", "ArcWorkspace/1.0")
+                .call();
+            if let Ok(r) = resp {
+                if let Ok(xml) = r.into_string() {
+                    let mut count_for_exam = 0;
+                    for chunk in xml.split("<item>").skip(1) {
+                        if count_for_exam >= 4 || items.len() >= 10 {
+                            break;
+                        }
+                        let item_block = chunk.split("</item>").next().unwrap_or("");
+                        let title = extract_xml_tag(item_block, "title");
+                        let link = extract_xml_tag(item_block, "link");
+                        let pub_date = extract_xml_tag(item_block, "pubDate");
+                        let source = extract_xml_tag(item_block, "source");
+                        if title.is_empty() || link.is_empty() {
+                            continue;
+                        }
+                        let norm = title.to_lowercase();
+                        if seen_titles.contains(&norm) {
+                            continue;
+                        }
+                        seen_titles.insert(norm);
+                        items.push(serde_json::json!({
+                            "exam": exam,
+                            "title": title,
+                            "link": link,
+                            "pubDate": pub_date,
+                            "source": source
+                        }));
+                        count_for_exam += 1;
+                    }
+                }
+            }
+        }
+
+        let mut ai_summary: Option<String> = None;
+        let mut ai_error: Option<String> = None;
+
+        if let Some(raw_key) = gemini_api_key {
+            let api_key = raw_key.trim();
+            if !api_key.is_empty() && !items.is_empty() {
+                let mut bullet_input = String::new();
+                for it in &items {
+                    let ex = it["exam"].as_str().unwrap_or("");
+                    let ti = it["title"].as_str().unwrap_or("");
+                    let dt = it["pubDate"].as_str().unwrap_or("");
+                    bullet_input.push_str(&format!("- [{}] {} ({})\n", ex, ti, dt));
+                }
+                let prompt = format!(
+                    "You are an exam alerts assistant inside a student study app. Summarize the latest verified exam updates below into 3 short, crisp bullet points (dates, registration forms, exam mode, or syllabus notices). Keep each bullet under 22 words. No intro or outro.\n\nHeadlines:\n{}",
+                    bullet_input
+                );
+                let body = serde_json::json!({
+                    "contents": [{ "parts": [{ "text": prompt }] }]
+                });
+
+                let models = ["gemini-3.5-flash-lite", "gemini-2.5-flash"];
+                for model in models {
+                    let g_url = format!(
+                        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
+                        model, api_key
+                    );
+                    match agent
+                        .post(&g_url)
+                        .set("Content-Type", "application/json")
+                        .send_json(body.clone())
+                    {
+                        Ok(resp) => {
+                            if let Ok(json_val) = resp.into_json::<serde_json::Value>() {
+                                if let Some(text) = json_val["candidates"][0]["content"]["parts"][0]["text"].as_str() {
+                                    ai_summary = Some(text.trim().to_string());
+                                    ai_error = None;
+                                    break;
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            ai_error = Some(format!("AI summary unavailable ({})", e));
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(serde_json::json!({
+            "items": items,
+            "aiSummary": ai_summary,
+            "aiError": ai_error
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -899,6 +1137,15 @@ pub fn run() {
             if let Some(flash) = app.get_webview_window("flash") {
                 let _ = flash.set_ignore_cursor_events(true);
             }
+            // Ensure Arc. launches at Windows startup unless user turned it off in Settings
+            let should_autostart = fs::read_to_string(get_data_path())
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|v| v.get("autoStart").and_then(|b| b.as_bool()))
+                .unwrap_or(true);
+            if should_autostart {
+                apply_windows_autostart(true);
+            }
             start_alarm_worker(app.handle().clone());
 
             let open_i = MenuItem::with_id(app, "open", "Open Arc.", true, None::<&str>)?;
@@ -957,6 +1204,8 @@ pub fn run() {
             read_file_bytes,
             open_external_target,
             pick_launch_target,
+            set_windows_autostart,
+            fetch_exam_notifications,
             send_media_key,
             get_active_window_info,
             show_main_window,

@@ -18,6 +18,8 @@ const DEFAULT_STATE = {
   customWallpaperDataUrl: '',
   studyUrl: 'https://www.ncert.nic.in',
   studyMode: 'link',
+  autoStart: true,
+  geminiApiKey: '',
   dailyGoalHours: 8,
   goalTitle: 'Arc.',
   goalSub: 'Focus timer, syllabus & smart alarms • Tap "+ AI Plan" to load your plan',
@@ -228,6 +230,8 @@ async function loadState() {
   document.getElementById('analytics-heading').textContent = `Progress & Study Analytics (${state.dailyGoalHours || 8}h Target)`;
   document.getElementById('inp-study-url').value = state.studyUrl;
   syncLaunchModeUI(state.studyMode || 'link');
+  document.getElementById('chk-autostart').checked = state.autoStart !== false;
+  document.getElementById('inp-gemini-key').value = state.geminiApiKey || '';
   document.getElementById('chk-quiet').checked = !!state.quietMode;
   document.getElementById('chk-corner-flash').checked = state.cornerFlashEnabled !== false;
   document.getElementById('inp-custom-flash-col').value = state.cornerFlashColor || '#4ade80';
@@ -1135,6 +1139,7 @@ document.querySelectorAll('.nav-item[data-page]').forEach(btn => {
     btn.classList.add('active');
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.getElementById('page-' + btn.dataset.page).classList.add('active');
+    if (btn.dataset.page === 'roadmap') loadExamNotifications(false);
   };
 });
 document.getElementById('btn-toggle-sidebar').onclick = () => {
@@ -1293,6 +1298,8 @@ document.getElementById('btn-ai-plan').onclick = () => {
       document.getElementById('analytics-heading').textContent = `Progress & Study Analytics (${state.dailyGoalHours}h Target)`;
       document.getElementById('inp-study-url').value = state.studyUrl;
   syncLaunchModeUI(state.studyMode || 'link');
+  document.getElementById('chk-autostart').checked = state.autoStart !== false;
+  document.getElementById('inp-gemini-key').value = state.geminiApiKey || '';
 
       playChime(); saveState(); renderAll();
       document.getElementById('modal').classList.remove('open');
@@ -1520,15 +1527,13 @@ function syncLaunchModeUI(mode) {
   document.querySelectorAll('[data-launch-mode]').forEach(b => {
     b.classList.toggle('primary', b.dataset.launchMode === m);
   });
-  const browseBtn = document.getElementById('btn-browse-study-target');
   const inp = document.getElementById('inp-study-url');
-  if (browseBtn) browseBtn.style.display = (m === 'exe' || m === 'pwa') ? 'inline-flex' : 'none';
   if (inp) {
     inp.placeholder = m === 'exe'
-      ? 'Select an .exe or desktop shortcut (.lnk)…'
+      ? 'Paste path or click Browse to pick an .exe / .lnk / .apk…'
       : m === 'pwa'
-        ? 'Enter a web app URL or browse a PWA shortcut (.lnk)…'
-        : 'https://www.ncert.nic.in';
+        ? 'Paste a web app URL or click Browse to pick a PWA shortcut…'
+        : 'https://www.ncert.nic.in (or click Browse for a local app)';
   }
 }
 
@@ -1540,14 +1545,121 @@ document.querySelectorAll('[data-launch-mode]').forEach(btn => {
   };
 });
 
+let isBrowsingTarget = false;
 document.getElementById('btn-browse-study-target').onclick = async () => {
-  const picked = await invoke?.('pick_launch_target', { kind: state.studyMode || 'exe' });
-  if (picked) {
-    document.getElementById('inp-study-url').value = picked;
-    state.studyUrl = picked;
-    saveState();
+  if (isBrowsingTarget) return;
+  const btn = document.getElementById('btn-browse-study-target');
+  isBrowsingTarget = true;
+  btn.disabled = true;
+  btn.textContent = 'Opening…';
+  try {
+    const kind = state.studyMode === 'pwa' ? 'pwa' : 'exe';
+    const picked = await invoke?.('pick_launch_target', { kind });
+    if (picked) {
+      document.getElementById('inp-study-url').value = picked;
+      state.studyUrl = picked;
+      if (state.studyMode === 'link') {
+        state.studyMode = 'exe';
+        syncLaunchModeUI('exe');
+      }
+      saveState();
+    }
+  } finally {
+    isBrowsingTarget = false;
+    btn.disabled = false;
+    btn.textContent = 'Browse App / File…';
   }
 };
+
+document.getElementById('chk-autostart').onchange = async (e) => {
+  state.autoStart = e.target.checked;
+  saveState();
+  await invoke?.('set_windows_autostart', { enabled: state.autoStart });
+};
+
+document.getElementById('btn-open-aistudio').onclick = () => {
+  invoke?.('open_external_target', { target: 'https://aistudio.google.com/apikey', mode: 'link' });
+};
+
+document.getElementById('btn-save-gemini-key').onclick = () => {
+  state.geminiApiKey = document.getElementById('inp-gemini-key').value.trim();
+  saveState();
+  const btn = document.getElementById('btn-save-gemini-key');
+  btn.textContent = 'Saved ✓';
+  setTimeout(() => { btn.textContent = 'Save'; }, 1400);
+};
+
+let examNewsLoaded = false;
+async function loadExamNotifications(force = false) {
+  if (examNewsLoaded && !force) return;
+  const listEl = document.getElementById('exam-news-list');
+  const statusEl = document.getElementById('exam-news-status');
+  const aiEl = document.getElementById('exam-ai-briefing');
+  const btn = document.getElementById('btn-refresh-exam-news');
+  if (!listEl || !btn) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+  statusEl.textContent = 'Fetching latest official exam updates…';
+
+  const rmExams = (state.roadmap?.exams || []).map(x => x.name).filter(Boolean);
+  const examsToQuery = rmExams.length ? rmExams : [state.goalTitle || 'NEET UG 2027'];
+
+  try {
+    const res = await invoke?.('fetch_exam_notifications', {
+      exams: examsToQuery,
+      geminiApiKey: state.geminiApiKey || null
+    });
+    examNewsLoaded = true;
+    const items = res?.items || [];
+    const aiSummary = res?.aiSummary || '';
+    const aiError = res?.aiError || '';
+
+    if (aiSummary) {
+      aiEl.style.display = 'block';
+      const safeHtml = aiSummary
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/
+/g, '<br/>');
+      aiEl.innerHTML = `<div style="font-weight:700; color:var(--accent); margin-bottom:4px;">AI Exam Briefing</div><div>${safeHtml}</div>`;
+    } else if (aiError) {
+      aiEl.style.display = 'block';
+      aiEl.innerHTML = `<div style="color:#fbbf24;">${aiError}</div>`;
+    } else {
+      aiEl.style.display = 'none';
+    }
+
+    if (!items.length) {
+      listEl.innerHTML = '<div class="kpi-sub">No recent notifications found right now. Check your internet connection and try again.</div>';
+      statusEl.textContent = 'No updates returned';
+    } else {
+      statusEl.textContent = `Showing ${items.length} latest updates for ${examsToQuery.join(', ')}`;
+      listEl.innerHTML = items.map((it, idx) => `
+        <div class="day-block" style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:0; cursor:pointer;" data-news-idx="${idx}">
+          <div>
+            <div style="font-size:13px; font-weight:600; line-height:1.4;">${it.title}</div>
+            <div class="kpi-sub" style="margin-top:2px;">${it.exam}${it.source ? ' • ' + it.source : ''}${it.pubDate ? ' • ' + it.pubDate.slice(0, 16) : ''}</div>
+          </div>
+          <span class="btn-pill sm" style="white-space:nowrap;">Open ↗</span>
+        </div>
+      `).join('');
+      listEl.querySelectorAll('[data-news-idx]').forEach(row => {
+        row.onclick = () => {
+          const item = items[Number(row.dataset.newsIdx)];
+          if (item?.link) invoke?.('open_external_target', { target: item.link, mode: 'link' });
+        };
+      });
+    }
+  } catch (err) {
+    statusEl.textContent = 'Could not load exam alerts right now.';
+    listEl.innerHTML = `<div class="kpi-sub">Unable to reach notification feed (${err}).</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Refresh Alerts';
+  }
+}
+
+document.getElementById('btn-refresh-exam-news').onclick = () => loadExamNotifications(true);
 
 document.getElementById('btn-save-url').onclick = () => {
   state.studyUrl = document.getElementById('inp-study-url').value.trim() || 'https://www.ncert.nic.in';
@@ -1685,10 +1797,10 @@ document.getElementById('inp-custom-flash-col').oninput = (e) => {
 
 
 function openFeedbackGmail() {
-  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.2)');
+  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.3)');
   const body = encodeURIComponent(
     'Hi Arc. Team,\n\n' +
-    'App Version: v1.0.2\n' +
+    'App Version: v1.0.3\n' +
     'Feedback / Feature Request / Issue:\n\n'
   );
   const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=feedback.plarc@gmail.com&su=${subject}&body=${body}`;
