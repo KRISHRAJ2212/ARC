@@ -85,15 +85,13 @@
               <span id="kpi-syl-pct" style="color:var(--accent);">0%</span>
             </div>
             <div class="prog-track"><div class="prog-fill" id="bar-overall-syl" style="width:0%"></div></div>
-            <div class="kpi-sub" id="kpi-syl-sub" style="margin-top:3px;">0 of 0 total completed</div>
           </div>
           <div class="prog-row" style="margin-top:12px;">
             <div class="prog-head">
-              <span>This Week (Resets Mon 12 AM)</span>
+              <span>This Week</span>
               <span id="kpi-wk-pct" style="color:#38bdf8;">0%</span>
             </div>
             <div class="prog-track"><div class="prog-fill week" id="bar-weekly-syl" style="width:0%"></div></div>
-            <div class="kpi-sub" id="kpi-wk-sub" style="margin-top:3px;">0 of 0 weekly tasks done</div>
           </div>
         </div>
         <div class="card">
@@ -174,7 +172,7 @@
               <button class="btn-pill sm" id="btn-add-target">+ Add Target</button>
             </div>
             <table id="targets-table">
-              <thead><tr><th>Goal / Target</th><th>Rank / Level</th><th>Safe Score</th><th style="text-align:right;">Delete</th></tr></thead>
+              <thead><tr><th>Goal / Target</th><th>Rank / Level</th><th>Safe Score</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -199,20 +197,6 @@
       </div>
 
       <div class="grid-3" id="roadmap-exams-grid"></div>
-
-      <div class="card" id="exam-alerts-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-          <div>
-            <h3>Live Exam Notifications</h3>
-            <div class="kpi-sub" id="exam-news-status">Pulls official updates & notices for your target exams</div>
-          </div>
-          <button class="btn-pill sm primary" id="btn-refresh-exam-news">Refresh Alerts</button>
-        </div>
-        <div id="exam-ai-briefing" style="display:none; background:rgba(74,222,128,0.08); border:1px solid rgba(74,222,128,0.28); border-radius:12px; padding:12px 14px; margin-bottom:12px; font-size:12.5px; line-height:1.55;"></div>
-        <div id="exam-news-list" style="display:grid; gap:8px;">
-          <div class="kpi-sub">Click "Refresh Alerts" to check the latest exam notifications.</div>
-        </div>
-      </div>
 
       <div class="grid-2">
         <div class="card">
@@ -245,6 +229,18 @@
             <div id="prio-list-optional"></div>
           </div>
         </div>
+      </div>
+
+      <div class="card" id="exam-alerts-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <h3>Live Exam Notifications</h3>
+            <div class="kpi-sub" id="exam-news-status"></div>
+          </div>
+          <button class="btn-pill sm primary" id="btn-refresh-exam-news">Refresh</button>
+        </div>
+        <div id="exam-ai-briefing" style="display:none; background:rgba(74,222,128,0.08); border:1px solid rgba(74,222,128,0.28); border-radius:12px; padding:12px 14px; margin-bottom:12px; font-size:13px; line-height:1.55;"></div>
+        <div id="exam-news-list" style="display:grid; gap:8px;"></div>
       </div>
     </section>
 
@@ -338,8 +334,8 @@
 
       <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
-          <strong>Arc. v1.0.4 • Updates & Support</strong>
-          <div class="kpi-sub" id="update-status-text">v1.0.4</div>
+          <strong>Arc. v1.0.5 • Updates & Support</strong>
+          <div class="kpi-sub" id="update-status-text">v1.0.5</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn-pill primary sm" id="btn-check-updates">Check for Updates</button>
@@ -432,7 +428,6 @@
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
           <div>
             <strong>AI Exam Briefing (Optional Gemini API Key)</strong>
-            <div class="kpi-sub">Leave empty for live exam headlines only, or add a free key for 3-bullet AI summaries</div>
           </div>
           <button class="btn-pill sm" id="btn-open-aistudio">Get Free Key</button>
         </div>

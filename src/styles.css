@@ -14,13 +14,13 @@
 }
 
 body.theme-plain {
-  --bg: #ece9e1;
-  --surface: rgba(255, 255, 255, 0.92);
-  --surface-alt: rgba(240, 237, 230, 0.95);
-  --border: rgba(28, 25, 23, 0.16);
-  --text: #1c1917;
-  --muted: #57534e;
-  --accent: #0284c7;
+  --bg: #f3f5fa;
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-alt: rgba(235, 239, 249, 0.92);
+  --border: rgba(15, 23, 42, 0.10);
+  --text: #0f172a;
+  --muted: #64748b;
+  --accent: #4f46e5;
   --accent-fg: #ffffff;
 }
 
@@ -39,9 +39,9 @@ body.theme-leafy {
   background-attachment: fixed;
 }
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
-* { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
-h1, h2, h3, .kpi-val, .wordmark { font-family: 'Plus Jakarta Sans', 'Inter', 'Segoe UI Variable', sans-serif; letter-spacing: -0.02em; }
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap');
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Manrope', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, .kpi-val, .wordmark, .slot-title { font-family: 'Outfit', 'Manrope', 'Segoe UI Variable', sans-serif; letter-spacing: -0.025em; }
 .kpi-val, .time, .pomo-clock { font-variant-numeric: tabular-nums; }
 body {
   background-color: var(--bg);
@@ -492,7 +492,15 @@ textarea.input-pill { min-height: 120px; resize: vertical; font-family: inherit;
 .priority-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .prio-col { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; }
 .prio-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 10px; }
-.prio-item { font-size: 12.5px; line-height: 1.45; padding: 7px 9px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); margin-bottom: 7px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.prio-item { font-size: 13px; font-weight: 500; line-height: 1.45; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.035); border: 1px solid var(--border); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease; }
+.prio-item:hover { background: rgba(255,255,255,0.065); border-color: rgba(255,255,255,0.18); transform: translateY(-1px); }
+.prio-item.tier-first { border-left: 3px solid #4ade80; }
+.prio-item.tier-secondary { border-left: 3px solid #fbbf24; }
+.prio-item.tier-optional { border-left: 3px solid #94a3b8; }
+.prio-item .prio-del { opacity: 0; transition: opacity 0.15s ease; }
+.prio-item:hover .prio-del { opacity: 0.85; }
+.slot-card.center { cursor: pointer; }
+.slot-card.center:hover { border-color: var(--accent); }
 .days-pill { font-size: 12px; font-weight: 800; padding: 4px 11px; border-radius: 999px; background: rgba(74, 222, 128, 0.16); color: var(--accent); white-space: nowrap; }
 
 

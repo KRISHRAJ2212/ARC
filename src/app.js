@@ -287,15 +287,15 @@ function renderCarousel(dir = 0) {
   const c = (live + slotOffset + events.length * 10) % events.length;
   const p = (c - 1 + events.length) % events.length;
   const n = (c + 1) % events.length;
-  strip.innerHTML = [
+  const slots = [
     { ev: events[p], tag: 'PREVIOUS', cls: '', delta: -1 },
-    { ev: events[c], tag: slotOffset === 0 ? 'CURRENT NOW' : 'SELECTED', cls: 'center', delta: 0 },
+    { ev: events[c], tag: slotOffset === 0 ? 'NOW' : 'SELECTED', cls: 'center', delta: 0 },
     { ev: events[n], tag: 'UPCOMING', cls: '', delta: 1 }
-  ].map(x => `
-    <div class="slot-card ${x.cls}" data-delta="${x.delta}">
+  ];
+  strip.innerHTML = slots.map((x, idx) => `
+    <div class="slot-card ${x.cls}" data-delta="${x.delta}" data-slot-idx="${idx}">
       <div class="slot-tag">${x.tag} • ${x.ev.window}</div>
       <div class="slot-title">${x.ev.title}</div>
-      <div class="slot-detail">${x.ev.detail}</div>
     </div>
   `).join('');
   strip.classList.remove('slide-next', 'slide-prev');
@@ -305,7 +305,19 @@ function renderCarousel(dir = 0) {
   }
   strip.querySelectorAll('.slot-card').forEach(el => {
     const d = Number(el.dataset.delta);
-    if (d !== 0) el.onclick = () => { slotOffset += d; renderCarousel(d); };
+    if (d !== 0) {
+      el.onclick = () => { slotOffset += d; renderCarousel(d); };
+    } else {
+      el.onclick = () => {
+        const cur = events[c];
+        if (!cur) return;
+        openModal(`
+          <div class="kpi-label" style="margin-bottom:4px;">${cur.window}</div>
+          <h2 style="margin-bottom:10px;">${cur.title}</h2>
+          <div style="font-size:14px; line-height:1.6; color:var(--text);">${cur.detail || 'Stay focused on this study block.'}</div>
+        `);
+      };
+    }
   });
 }
 
@@ -1030,25 +1042,13 @@ function renderAlarms() {
 function renderTargets() {
   const tbody = document.querySelector('#targets-table tbody');
   const list = state.targets || [];
-  tbody.innerHTML = list.length ? list.map((t, idx) => `
+  tbody.innerHTML = list.length ? list.map((t) => `
     <tr>
       <td><strong>${t.name}</strong></td>
       <td>${t.rank || '--'}</td>
       <td>${t.score || '--'}</td>
-      <td style="text-align:right;"><button class="icon-btn danger" data-del-target="${idx}" title="Delete Target">${TRASH_SVG}</button></td>
     </tr>
-  `).join('') : '<tr><td colspan="4" style="color:var(--muted);">No targets added yet. Click "+ Add Target" or load an AI Plan.</td></tr>';
-
-  tbody.querySelectorAll('[data-del-target]').forEach(btn => {
-    btn.onclick = () => {
-      const idx = Number(btn.dataset.delTarget);
-      const t = state.targets[idx];
-      confirmDelete('Delete Target?', `Remove "${t?.name || 'this target'}"?`, () => {
-        state.targets.splice(idx, 1);
-        saveState(); renderTargets();
-      });
-    };
-  });
+  `).join('') : '<tr><td colspan="3" style="color:var(--muted);">No targets added yet.</td></tr>';
 }
 
 function renderNextAlarmCountdown() {
@@ -1655,7 +1655,7 @@ async function loadExamNotifications(force = false) {
     listEl.innerHTML = `<div class="kpi-sub">Unable to reach notification feed (${err}).</div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Refresh Alerts';
+    btn.textContent = 'Refresh';
   }
 }
 
@@ -1773,9 +1773,23 @@ document.getElementById('btn-dock-bottom').onclick = () => {
   saveState();
 };
 
+function previewCornerFlash(col) {
+  if (state.cornerFlashEnabled === false) return;
+  invoke?.('trigger_corner_flash', {
+    color: col || state.cornerFlashColor || '#4ade80',
+    enabled: true,
+    persistent: false
+  });
+}
+
 document.getElementById('chk-corner-flash').onchange = (e) => {
   state.cornerFlashEnabled = e.target.checked;
   saveState();
+  if (state.cornerFlashEnabled) {
+    previewCornerFlash(state.cornerFlashColor);
+  } else {
+    invoke?.('hide_corner_flash');
+  }
 };
 
 document.querySelectorAll('[data-flash-col]').forEach(sw => {
@@ -1784,6 +1798,7 @@ document.querySelectorAll('[data-flash-col]').forEach(sw => {
     document.getElementById('inp-custom-flash-col').value = state.cornerFlashColor;
     updateFlashSwatches(state.cornerFlashColor);
     saveState();
+    previewCornerFlash(state.cornerFlashColor);
   };
 });
 
@@ -1793,14 +1808,21 @@ document.getElementById('inp-custom-flash-col').oninput = (e) => {
   saveState();
 };
 
+document.getElementById('inp-custom-flash-col').onchange = (e) => {
+  state.cornerFlashColor = e.target.value;
+  updateFlashSwatches(state.cornerFlashColor);
+  saveState();
+  previewCornerFlash(state.cornerFlashColor);
+};
+
 
 
 
 function openFeedbackGmail() {
-  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.4)');
+  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.5)');
   const body = encodeURIComponent(
     'Hi Arc. Team,\n\n' +
-    'App Version: v1.0.4\n' +
+    'App Version: v1.0.5\n' +
     'Feedback / Feature Request / Issue:\n\n'
   );
   const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=feedback.plarc@gmail.com&su=${subject}&body=${body}`;
@@ -2066,21 +2088,35 @@ function renderRoadmap() {
     };
   });
 
-  // 3. Exam Mode & Phase Strategy
+  // 3. Exam Mode & Phase Strategy (clean title + mode; tap to view full strategy)
   const phBox = document.getElementById('roadmap-phases-list');
   const phases = rm.phases || [];
   phBox.innerHTML = phases.length ? phases.map((p, i) => `
-    <div class="day-block" style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+    <div class="prio-item tier-first" data-open-phase="${i}" style="border-left-color:#38bdf8;">
       <div>
-        <div class="day-title">${p.title} • <span style="color:#38bdf8;">${p.mode || 'Study Mode'}</span></div>
-        <div class="kpi-sub">${p.detail || ''}</div>
+        <div style="font-weight:700; font-size:13.5px;">${p.title}</div>
+        <div style="font-size:11.5px; color:#38bdf8; margin-top:2px;">${p.mode || 'Study Mode'}</div>
       </div>
-      <button class="icon-btn danger" data-del-phase="${i}" title="Delete Phase" style="width:28px;height:28px;">${TRASH_SVG}</button>
+      <button class="icon-btn danger prio-del" data-del-phase="${i}" title="Delete Phase" style="width:26px;height:26px;flex-shrink:0;">${TRASH_SVG}</button>
     </div>
-  `).join('') : '<div class="kpi-sub">No study phases defined yet (e.g., Phase 1 CBT Mode, Phase 2 Pen & Paper OMR).</div>';
+  `).join('') : '<div class="kpi-sub">No study phases defined yet.</div>';
+
+  phBox.querySelectorAll('[data-open-phase]').forEach(card => {
+    card.onclick = (ev) => {
+      if (ev.target.closest('[data-del-phase]')) return;
+      const p = rm.phases[Number(card.dataset.openPhase)];
+      if (!p) return;
+      openModal(`
+        <div class="kpi-label" style="color:#38bdf8; margin-bottom:4px;">${p.mode || 'Study Mode'}</div>
+        <h2 style="margin-bottom:10px;">${p.title}</h2>
+        <div style="font-size:14px; line-height:1.6;">${p.detail || 'No extra details.'}</div>
+      `);
+    };
+  });
 
   phBox.querySelectorAll('[data-del-phase]').forEach(btn => {
-    btn.onclick = () => {
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
       const idx = Number(btn.dataset.delPhase);
       confirmDelete('Delete Study Phase?', `Remove "${rm.phases[idx]?.title}"?`, () => {
         rm.phases.splice(idx, 1); saveState(); renderRoadmap();
@@ -2088,20 +2124,38 @@ function renderRoadmap() {
     };
   });
 
-  // 4. Priority Tiers
+  // 4. Priority Tiers (clean accent chips; tap any chip to view full topic details)
+  const tierLabels = { first: 'Focus First (High Priority)', secondary: 'Secondary Focus', optional: 'Low Priority / Optional' };
   ['first', 'secondary', 'optional'].forEach(tier => {
     const el = document.getElementById(`prio-list-${tier}`);
     const arr = rm.priorities[tier] || [];
-    el.innerHTML = arr.length ? arr.map((txt, i) => `
-      <div class="prio-item">
-        <span>${txt}</span>
-        <button class="icon-btn danger" data-del-prio="${tier}:${i}" title="Remove" style="width:24px;height:24px;flex-shrink:0;">${TRASH_SVG}</button>
-      </div>
-    `).join('') : '<div class="kpi-sub">Empty</div>';
+    el.innerHTML = arr.length ? arr.map((txt, i) => {
+      const shortTxt = txt.length > 42 ? txt.slice(0, 42).trim() + '…' : txt;
+      return `
+        <div class="prio-item tier-${tier}" data-open-prio="${tier}:${i}">
+          <span>${shortTxt}</span>
+          <button class="icon-btn danger prio-del" data-del-prio="${tier}:${i}" title="Remove" style="width:24px;height:24px;flex-shrink:0;">${TRASH_SVG}</button>
+        </div>
+      `;
+    }).join('') : '<div class="kpi-sub">—</div>';
+  });
+
+  document.querySelectorAll('[data-open-prio]').forEach(card => {
+    card.onclick = (ev) => {
+      if (ev.target.closest('[data-del-prio]')) return;
+      const [tier, idxStr] = card.dataset.openPrio.split(':');
+      const fullTxt = rm.priorities[tier]?.[Number(idxStr)];
+      if (!fullTxt) return;
+      openModal(`
+        <div class="kpi-label" style="margin-bottom:6px;">${tierLabels[tier] || 'Chapter Priority'}</div>
+        <div style="font-size:15px; font-weight:600; line-height:1.6;">${fullTxt}</div>
+      `);
+    };
   });
 
   document.querySelectorAll('[data-del-prio]').forEach(btn => {
-    btn.onclick = () => {
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
       const [tier, idxStr] = btn.dataset.delPrio.split(':');
       const idx = Number(idxStr);
       confirmDelete('Remove Priority Item?', 'Delete this chapter priority item?', () => {

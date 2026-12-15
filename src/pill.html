@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap');
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; user-select: none; -webkit-font-smoothing: antialiased; }
+    @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&family=Outfit:wght@600;700;800&display=swap');
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Manrope', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; user-select: none; -webkit-font-smoothing: antialiased; }
     html, body {
       width: 100%; height: 100%;
       background: transparent;
@@ -203,7 +203,7 @@
   <div class="pill" id="pill">
     <!-- COMPACT ARC HUD (Double-click anywhere on timer to expand!) -->
     <div class="normal-row">
-      <div class="left" id="drag-handle" title="Double-click to expand Arc. HUD • Drag to snap Top or Bottom">
+      <div class="left" id="drag-handle" title="Click to expand Arc. HUD • Drag to snap Top or Bottom">
         <div class="eq" id="eq"><span></span><span></span><span></span></div>
         <div class="time" id="pill-time">0h 00m</div>
       </div>
@@ -584,35 +584,59 @@
       }, 220);
     });
 
-    // Double-click compact pill -> expand into oval HUD; double-click HUD header -> collapse!
-    dragHandle.addEventListener('dblclick', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      toggleHudMaximize(true);
-    });
-    hudDragBar.addEventListener('dblclick', (e) => {
-      if (e.target.closest('button')) return;
-      e.preventDefault(); e.stopPropagation();
-      toggleHudMaximize(false);
+    // Compact pill: single-click anywhere (timer OR empty space, excluding buttons) expands HUD;
+    // holding & moving > 6px drags the pill to snap Top or Bottom.
+    let compactDown = false;
+    let downX = 0, downY = 0;
+    let wasDragging = false;
+
+    const normalRow = pill.querySelector('.normal-row');
+    if (normalRow) normalRow.style.cursor = 'pointer';
+
+    pill.addEventListener('mousedown', (e) => {
+      if (isHudMaximized || pill.classList.contains('alarm-mode')) return;
+      if (e.button !== 0 || e.target.closest('button')) return;
+      compactDown = true;
+      wasDragging = false;
+      downX = e.screenX;
+      downY = e.screenY;
     });
 
-    let wasDragging = false;
-    [dragHandle, hudDragBar].forEach(el => {
-      el.addEventListener('mousedown', (e) => {
-        if (e.target.closest('button')) return;
-        if (e.button === 0 && e.detail === 1) {
-          wasDragging = true;
-          getCurrentWindow?.()?.startDragging();
-        }
-      });
+    window.addEventListener('mousemove', (e) => {
+      if (!compactDown || wasDragging) return;
+      if (Math.hypot(e.screenX - downX, e.screenY - downY) > 6) {
+        wasDragging = true;
+        compactDown = false;
+        getCurrentWindow?.()?.startDragging();
+      }
     });
 
     window.addEventListener('mouseup', () => {
+      if (compactDown && !wasDragging && !isHudMaximized && !pill.classList.contains('alarm-mode')) {
+        compactDown = false;
+        toggleHudMaximize(true);
+        return;
+      }
+      compactDown = false;
       if (!wasDragging) return;
       wasDragging = false;
       if (isHudMaximized) return;
       const targetEdge = window.screenY > (window.screen.availHeight / 2) ? 'bottom' : 'top';
       applyDockClass(targetEdge);
       invoke?.('snap_pill_dock', { edge: targetEdge, expanded: false });
+    });
+
+    // Expanded HUD header: drag to move, double-click to collapse
+    hudDragBar.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button')) return;
+      if (e.button === 0 && e.detail === 1) {
+        getCurrentWindow?.()?.startDragging();
+      }
+    });
+    hudDragBar.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button')) return;
+      e.preventDefault(); e.stopPropagation();
+      toggleHudMaximize(false);
     });
 
     document.getElementById('p-prev').onclick = () => invoke?.('send_media_key', { key: 'prev' });
