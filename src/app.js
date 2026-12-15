@@ -824,36 +824,84 @@ async function openBuiltInPdfViewer(sec, fileIdx) {
       } else if (fitMode === 'width') {
         zoomScale = Math.min(2.6, Math.max(0.65, availW / baseVp.width));
       }
-      for (let num = 1; num <= pdf.numPages; num++) {
-        const page = num === 1 ? firstPage : await pdf.getPage(num);
-        const viewport = page.getViewport({ scale: zoomScale });
+      const estW = Math.floor(baseVp.width * zoomScale);
+      const estH = Math.floor(baseVp.height * zoomScale);
 
+      if (window.__arcPdfObserver) {
+        try { window.__arcPdfObserver.disconnect(); } catch {}
+      }
+
+      const renderSinglePage = async (card, num) => {
+        if (card.dataset.rendered === '1' || card.dataset.rendering === '1') return;
+        card.dataset.rendering = '1';
+        try {
+          const page = await pdf.getPage(num);
+          const viewport = page.getViewport({ scale: zoomScale });
+          const pw = Math.floor(viewport.width);
+          const ph = Math.floor(viewport.height);
+          card.style.width = `${pw}px`;
+          card.style.height = `${ph}px`;
+
+          const renderCanvas = document.createElement('canvas');
+          renderCanvas.className = 'pdf-render-canvas';
+          renderCanvas.width = pw;
+          renderCanvas.height = ph;
+
+          const hlCanvas = document.createElement('canvas');
+          hlCanvas.className = 'pdf-hl-canvas';
+          hlCanvas.width = pw;
+          hlCanvas.height = ph;
+
+          const badge = card.querySelector('.pdf-page-num');
+          card.insertBefore(renderCanvas, badge);
+          card.insertBefore(hlCanvas, badge);
+
+          await page.render({ canvasContext: renderCanvas.getContext('2d'), viewport }).promise;
+          bindHighlightCanvas(hlCanvas, num);
+          updateToolClasses();
+          card.dataset.rendered = '1';
+        } catch {}
+        card.dataset.rendering = '0';
+      };
+
+      const unloadSinglePage = (card) => {
+        if (card.dataset.rendered !== '1') return;
+        const rCvs = card.querySelector('.pdf-render-canvas');
+        const hCvs = card.querySelector('.pdf-hl-canvas');
+        if (rCvs) { rCvs.width = 0; rCvs.height = 0; rCvs.remove(); }
+        if (hCvs) { hCvs.width = 0; hCvs.height = 0; hCvs.remove(); }
+        pageCanvases = pageCanvases.filter(p => p.card !== card);
+        card.dataset.rendered = '0';
+      };
+
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach(ent => {
+          const card = ent.target;
+          const num = Number(card.dataset.pageNum);
+          if (ent.isIntersecting) {
+            renderSinglePage(card, num);
+          } else {
+            unloadSinglePage(card);
+          }
+        });
+      }, { root: scrollArea, rootMargin: '600px 0px' });
+      window.__arcPdfObserver = io;
+
+      for (let num = 1; num <= pdf.numPages; num++) {
         const card = document.createElement('div');
         card.className = 'pdf-page-card';
-        card.style.width = `${Math.floor(viewport.width)}px`;
-        card.style.height = `${Math.floor(viewport.height)}px`;
-
-        const renderCanvas = document.createElement('canvas');
-        renderCanvas.className = 'pdf-render-canvas';
-        renderCanvas.width = Math.floor(viewport.width);
-        renderCanvas.height = Math.floor(viewport.height);
-
-        const hlCanvas = document.createElement('canvas');
-        hlCanvas.className = 'pdf-hl-canvas';
-        hlCanvas.width = Math.floor(viewport.width);
-        hlCanvas.height = Math.floor(viewport.height);
+        card.dataset.pageNum = String(num);
+        card.dataset.rendered = '0';
+        card.style.width = `${estW}px`;
+        card.style.height = `${estH}px`;
 
         const badge = document.createElement('div');
         badge.className = 'pdf-page-num';
         badge.textContent = `Page ${num} / ${pdf.numPages}`;
 
-        card.appendChild(renderCanvas);
-        card.appendChild(hlCanvas);
         card.appendChild(badge);
         scrollArea.appendChild(card);
-
-        await page.render({ canvasContext: renderCanvas.getContext('2d'), viewport }).promise;
-        bindHighlightCanvas(hlCanvas, num);
+        io.observe(card);
       }
       updateToolClasses();
     } catch (err) {
@@ -1100,6 +1148,7 @@ let activePdfDoc = null;
 function cleanupViewerResources() {
   activeBlobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch {} });
   activeBlobUrls = [];
+  if (window.__arcPdfObserver) { try { window.__arcPdfObserver.disconnect(); } catch {} window.__arcPdfObserver = null; }
   if (activePdfDoc) { try { activePdfDoc.destroy(); } catch {} activePdfDoc = null; }
 }
 async function togglePdfFullscreen(forceState) {
@@ -1601,10 +1650,10 @@ document.getElementById('btn-test-flash').onclick = () => {
 
 
 function openFeedbackGmail() {
-  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.0)');
+  const subject = encodeURIComponent('Arc. Windows App Feedback (v1.0.1)');
   const body = encodeURIComponent(
     'Hi Arc. Team,\n\n' +
-    'App Version: v1.0.0\n' +
+    'App Version: v1.0.1\n' +
     'Feedback / Feature Request / Issue:\n\n'
   );
   const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=feedback.plarc@gmail.com&su=${subject}&body=${body}`;

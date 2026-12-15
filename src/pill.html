@@ -459,6 +459,8 @@
             pdfBox.style.display = 'flex';
             pdfBox.style.overflow = 'hidden';
 
+            if (window.__hudPdfDoc) { try { window.__hudPdfDoc.destroy(); } catch {} window.__hudPdfDoc = null; }
+            window.__hudPdfPage = 1;
             let hudZoom = 1.15;
             pdfBox.innerHTML = `
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
@@ -494,18 +496,35 @@
               if (window.pdfjsLib) {
                 window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
                 try {
-                  const pdf = await window.pdfjsLib.getDocument({ data: u8.slice() }).promise;
-                  for (let p = 1; p <= pdf.numPages; p++) {
-                    const page = await pdf.getPage(p);
-                    const vp = page.getViewport({ scale: hudZoom });
-                    const cvs = document.createElement('canvas');
-                    cvs.width = Math.floor(vp.width);
-                    cvs.height = Math.floor(vp.height);
-                    cvs.style.borderRadius = '6px';
-                    cvs.style.background = '#fff';
-                    scrollEl.appendChild(cvs);
-                    await page.render({ canvasContext: cvs.getContext('2d'), viewport: vp }).promise;
+                  if (!window.__hudPdfDoc) {
+                    window.__hudPdfDoc = await window.pdfjsLib.getDocument({ data: u8.slice() }).promise;
+                    window.__hudPdfPage = 1;
                   }
+                  const pdf = window.__hudPdfDoc;
+                  const curP = Math.max(1, Math.min(pdf.numPages, window.__hudPdfPage || 1));
+                  window.__hudPdfPage = curP;
+
+                  const navBar = document.createElement('div');
+                  navBar.style.cssText = 'display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:6px;';
+                  navBar.innerHTML = `
+                    <button class="hud-tab" id="hud-p-prev" style="padding:3px 10px;font-size:11px;">‹ Prev</button>
+                    <span style="font-size:11px;font-weight:700;color:#cbd5e1;">Page ${curP} / ${pdf.numPages}</span>
+                    <button class="hud-tab" id="hud-p-next" style="padding:3px 10px;font-size:11px;">Next ›</button>
+                  `;
+                  scrollEl.appendChild(navBar);
+
+                  const page = await pdf.getPage(curP);
+                  const vp = page.getViewport({ scale: hudZoom });
+                  const cvs = document.createElement('canvas');
+                  cvs.width = Math.floor(vp.width);
+                  cvs.height = Math.floor(vp.height);
+                  cvs.style.borderRadius = '6px';
+                  cvs.style.background = '#fff';
+                  scrollEl.appendChild(cvs);
+                  await page.render({ canvasContext: cvs.getContext('2d'), viewport: vp }).promise;
+
+                  document.getElementById('hud-p-prev').onclick = () => { if (window.__hudPdfPage > 1) { window.__hudPdfPage--; renderHudDoc(); } };
+                  document.getElementById('hud-p-next').onclick = () => { if (window.__hudPdfPage < pdf.numPages) { window.__hudPdfPage++; renderHudDoc(); } };
                   return;
                 } catch {}
               }
@@ -542,13 +561,17 @@
       clearTimeout(collapseTimer);
       if (!pill.classList.contains('alarm-mode') && !isHudMaximized) {
         pill.classList.add('hover-expanded');
+        invoke?.('snap_pill_dock', { edge: dockEdge, expanded: false, mode: 'hover' });
       }
     });
     pill.addEventListener('mouseleave', () => {
       clearTimeout(collapseTimer);
       collapseTimer = setTimeout(() => {
-        pill.classList.remove('hover-expanded');
-      }, 240);
+        if (!pill.classList.contains('alarm-mode') && !isHudMaximized) {
+          pill.classList.remove('hover-expanded');
+          invoke?.('snap_pill_dock', { edge: dockEdge, expanded: false, mode: 'compact' });
+        }
+      }, 220);
     });
 
     // Double-click compact pill -> expand into oval HUD; double-click HUD header -> collapse!
@@ -939,6 +962,7 @@
       pill.classList.remove('alarm-mode');
       invoke?.('stop_native_wav');
       invoke?.('hide_corner_flash');
+      invoke?.('snap_pill_dock', { edge: dockEdge, expanded: false, mode: 'compact' });
     };
 
     listen?.('pill-update', (e) => {
@@ -962,11 +986,12 @@
       isHudMaximized = false;
       pill.classList.remove('hover-expanded', 'hud-maximized');
       pill.classList.add('alarm-mode');
-      invoke?.('snap_pill_dock', { edge: dockEdge, expanded: false });
+      invoke?.('snap_pill_dock', { edge: dockEdge, expanded: false, mode: 'alarm' });
     });
 
     listen?.('pill-alarm-dismiss', () => {
       pill.classList.remove('alarm-mode');
+      if (!isHudMaximized) invoke?.('snap_pill_dock', { edge: dockEdge, expanded: false, mode: 'compact' });
     });
 
     listen?.('pill-dock-edge', (e) => {

@@ -594,12 +594,19 @@ fn show_main_window(app: AppHandle) {
 }
 
 #[tauri::command]
-fn snap_pill_dock(app: AppHandle, edge: String, expanded: Option<bool>) {
+fn snap_pill_dock(app: AppHandle, edge: String, expanded: Option<bool>, mode: Option<String>) {
     if let Some(pill) = app.get_webview_window("pill") {
         let is_exp = expanded.unwrap_or(false);
+        let m = mode.unwrap_or_else(|| if is_exp { "expanded".to_string() } else { "compact".to_string() });
         let scale = pill.scale_factor().unwrap_or(1.0);
-        let pill_w = ((if is_exp { 900.0 } else { 340.0 }) * scale) as i32;
-        let pill_h = ((if is_exp { 480.0 } else { 112.0 }) * scale) as i32;
+        let (logical_w, logical_h) = match m.as_str() {
+            "expanded" => (900.0, 480.0),
+            "alarm" => (336.0, 84.0),
+            "hover" => (304.0, 46.0),
+            _ => (168.0, 46.0),
+        };
+        let pill_w = (logical_w * scale) as i32;
+        let pill_h = (logical_h * scale) as i32;
 
         let (wa_x, wa_y, wa_w, wa_h) = if let Ok(Some(mon)) = pill.primary_monitor() {
             let wa = mon.work_area();
@@ -698,6 +705,7 @@ fn trigger_pill_alarm(app: AppHandle, label: String, kind: String, flash_color: 
     if let Some(pill) = app.get_webview_window("pill") {
         let _ = pill.show();
     }
+    snap_pill_dock(app.clone(), "top".to_string(), Some(false), Some("alarm".to_string()));
     let _ = app.emit("pill-alarm", serde_json::json!({ "label": label, "kind": kind }));
     trigger_corner_flash(app, flash_color, flash_enabled, Some(true));
 }
